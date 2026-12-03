@@ -11,7 +11,7 @@ import json
 import time
 from dataclasses import dataclass, field
 
-LIVE_MODEL = "gpt-live-1"
+LIVE_MODEL = "gpt-live-1.1"
 LIVE_RATE = 24000
 
 FULL_DUPLEX_SUFFIX = (

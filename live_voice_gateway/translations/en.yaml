@@ -145,7 +145,11 @@ configuration:
           token is missing or not authorized.
       mcp_tool_allowlist:
         name: MCP tool allow-list
-        description: Comma-separated tool names. Leave empty to allow every advertised MCP tool.
+        description: >-
+          Comma-separated tool names. Leave empty for the minimal built-in list:
+          intent__HassTurnOn, intent__HassTurnOff, intent__HassSetPosition,
+          light__HassLightSet, homeassistant__GetLiveContext. Enter * to allow
+          every advertised MCP tool.
       websocket_port:
         name: Device WebSocket port
         description: Port used by the Voice PE or ReSpeaker. Default is 8080.
@@ -193,5 +197,7 @@ configuration:
       ma_tool_allowlist:
         name: Music Assistant tool allow-list
         description: >-
-          Comma-separated Music Assistant tool names. Leave empty to allow
-          every advertised playback tool.
+          Comma-separated Music Assistant tool names. Leave empty for the
+          minimal built-in list: play media, pause, resume, stop, next,
+          previous, volume, player list, favorite radio, and library search.
+          Enter * to allow every advertised tool.

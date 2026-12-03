@@ -14,6 +14,7 @@ from live_voice_gateway.config import (
 )
 from live_voice_gateway.mcp_debug import (
     HomeAssistantClient,
+    HomeAssistantIntentClient,
     MusicAssistantClient,
     RadioMixDisabled,
     ToolRouter,
@@ -401,6 +402,107 @@ class McpDebugTests(unittest.TestCase):
         music.call_tool = record
         self.assertEqual(router.call_tool("music_assistant__HassTurnOn", "{}"), "ok")
         self.assertEqual(music.called, ("HassTurnOn", "{}"))
+
+
+class IntentClientTests(unittest.TestCase):
+    def _client(self, results):
+        client = HomeAssistantIntentClient("http://ha/api/mcp", "token", 5)
+        client._tools = [{"name": "intent__HassTurnOn"}, {"name": "light__HassLightSet"}]
+        client.sent = []
+
+        def send(name, payload):
+            client.sent.append((name, payload))
+            return 200, results.pop(0)
+
+        client._send_locked = send
+        return client
+
+    def test_room_is_moved_out_of_the_name_and_guesses_are_dropped(self):
+        client = HomeAssistantIntentClient("http://ha/api/mcp", "token", 5)
+        payload = client._prepare_payload(
+            "intent__HassTurnOn",
+            {"name": "das Licht in der Küche", "area": "", "floor": "",
+             "domain": ["light"], "device_class": ["switch"]},
+        )
+        self.assertEqual(payload, {"name": "Licht", "area": "Küche", "domain": ["light"]})
+        light = client._prepare_payload(
+            "light__HassLightSet",
+            {"name": "Licht", "color": "white", "temperature": 2700, "brightness": 50},
+        )
+        self.assertEqual(light, {"name": "Licht", "brightness": 50})
+        cover = client._prepare_payload(
+            "intent__HassTurnOn", {"name": "Fenster", "device_class": ["window"]}
+        )
+        self.assertEqual(cover["device_class"], ["window"])
+
+    def test_wrong_domain_is_retried_without_another_model_round(self):
+        miss = "Home Assistant error: Error calling tool: No entities matched"
+        hit = (
+            '{"response_type": "action_done", "data": {"success": '
+            '[{"name": "Esstisch", "type": "entity"}], "failed": []}}'
+        )
+        client = self._client([miss, hit])
+        status, output = client._call_locked(
+            "intent__HassTurnOn", '{"name": "Esstisch", "domain": ["switch"]}'
+        )
+        self.assertEqual(output, "Done: Esstisch.")
+        self.assertEqual(client.sent[1], ("intent__HassTurnOn", {"name": "Esstisch"}))
+
+    def test_failed_entity_is_not_reported_as_success(self):
+        mixed = (
+            '{"response_type": "action_done", "data": {"success": '
+            '[{"name": "Küche", "type": "area"}], "failed": '
+            '[{"name": "Licht", "type": "entity"}]}}'
+        )
+        hit = (
+            '{"response_type": "action_done", "data": {"success": '
+            '[{"name": "Licht", "type": "entity"}], "failed": []}}'
+        )
+        client = self._client([mixed, hit])
+        _, output = client._call_locked(
+            "light__HassLightSet", '{"name": "Licht", "area": "Küche", "brightness": 100}'
+        )
+        self.assertEqual(output, "Done: Licht.")
+        self.assertEqual(client.sent[1][0], "intent__HassTurnOn")
+
+    def test_name_with_room_word_is_split_on_retry(self):
+        miss = "Home Assistant error: No entities matched"
+        miss_again = "Home Assistant error: No entities matched"
+        hit = (
+            '{"response_type": "action_done", "data": {"success": '
+            '[{"name": "Rolladen", "type": "entity"}], "failed": []}}'
+        )
+        client = self._client([miss, miss_again, hit])
+        _, output = client._call_locked(
+            "intent__HassSetPosition", '{"name": "Rolladen Kinderzimmer", "position": 50}'
+        )
+        self.assertEqual(output, "Done: Rolladen.")
+        self.assertEqual(
+            client.sent[1][1],
+            {"name": "Rolladen", "area": "Kinderzimmer", "position": 50},
+        )
+
+    def test_total_failure_tells_the_model_nothing_changed(self):
+        miss = "Home Assistant error: No entities matched"
+        client = self._client([miss] * 8)
+        _, output = client._call_locked("intent__HassTurnOn", '{"name": "Nix"}')
+        self.assertTrue(output.startswith("Failed, nothing changed"))
+
+    def test_default_allowlists_are_minimal_and_star_allows_all(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test"}, clear=True):
+            settings = Settings.from_env()
+        self.assertIn("intent__HassSetPosition", settings.mcp_tool_allowlist)
+        self.assertNotIn("climate__HassClimateSetTemperature", settings.mcp_tool_allowlist)
+        self.assertIn("players_list_players", settings.ma_tool_allowlist)
+        self.assertNotIn("config_set_provider_value", settings.ma_tool_allowlist)
+        with patch.dict(
+            os.environ,
+            {"OPENAI_API_KEY": "test", "MCP_TOOL_ALLOWLIST": "*", "MA_TOOL_ALLOWLIST": "a,b"},
+            clear=True,
+        ):
+            settings = Settings.from_env()
+        self.assertEqual(settings.mcp_tool_allowlist, ())
+        self.assertEqual(settings.ma_tool_allowlist, ("a", "b"))
 
 
 class InstructionTests(unittest.TestCase):

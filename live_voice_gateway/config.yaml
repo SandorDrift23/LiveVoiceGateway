@@ -1,5 +1,5 @@
 name: Live Voice Gateway
-version: "0.2.4"
+version: "0.2.5"
 slug: live_voice_gateway
 description: Full-duplex GPT-Live voice gateway for Home Assistant Voice PE
 url: https://github.com/SandorDrift23/LiveVoiceGateway
@@ -35,7 +35,8 @@ options:
     extra_instructions: ""
     backend_instructions: >-
       For a device request, call the one control function that performs the
-      action, in the same step. Do not call GetLiveContext or any lookup first.
+      action, in the same step. Do not call GetLiveContext or any lookup first,
+      except for a relative change such as heller or dunkler.
       Drop German articles (der, die, das, den, dem, des, ein, eine, einen) and
       the verb. Do not translate the remaining name. Set area only when the
       user names a room, such as 'im Schlafzimmer', and pass that room

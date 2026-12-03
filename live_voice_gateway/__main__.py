@@ -5,7 +5,11 @@ import logging
 import sys
 
 from live_voice_gateway.config import Settings
-from live_voice_gateway.mcp_debug import HomeAssistantClient, MusicAssistantClient, ToolRouter
+from live_voice_gateway.mcp_debug import (
+    HomeAssistantIntentClient,
+    MusicAssistantClient,
+    ToolRouter,
+)
 from live_voice_gateway.server import serve
 
 
@@ -22,7 +26,7 @@ def main() -> None:
     clients = []
     if settings.enable_home_assistant:
         if settings.ha_access_token:
-            home = HomeAssistantClient(
+            home = HomeAssistantIntentClient(
                 settings.ha_mcp_url,
                 settings.ha_access_token,
                 settings.tool_timeout_seconds,

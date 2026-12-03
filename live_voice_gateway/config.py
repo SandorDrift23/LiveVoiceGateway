@@ -28,7 +28,8 @@ DEFAULT_WEB_SEARCH = (
 )
 DEFAULT_BACKEND = (
     "For a device request, call the one control function that performs the "
-    "action, in the same step. Do not call GetLiveContext or any lookup first. "
+    "action, in the same step. Do not call GetLiveContext or any lookup first, "
+    "except for a relative change such as heller or dunkler. "
     "Drop German articles (der, die, das, den, dem, des, ein, eine, einen) and "
     "the verb. Do not translate the remaining name. Set area only when the "
     "user names a room, such as 'im Schlafzimmer', and pass that room "
@@ -41,6 +42,47 @@ DEFAULT_BACKEND = (
     "device request or for an answer you already know."
 )
 DEFAULT_BACKEND_MODEL = "gpt-5.4-nano"
+# Always appended to the backend prompt, so an older saved add-on option cannot
+# hide it. The gateway also repairs these mistakes in the tool arguments.
+HOME_RULES = (
+    "Device rules. Make one control call and do not ask the user first. "
+    "On or off: HassTurnOn or HassTurnOff, never HassLightSet. Dimming to a "
+    "percent: HassLightSet with brightness only. Never set color or "
+    "temperature. For heller or dunkler, call GetLiveContext once for that "
+    "light, then HassLightSet with the current brightness plus or minus 20. "
+    "A blind, shutter, or window: auf is HassTurnOn, zu is HassTurnOff, and "
+    "a percent is HassSetPosition with position. Leave domain and "
+    "device_class empty unless the user names the kind of device. A phrase "
+    "such as 'Licht in der Küche' is name Licht and area Küche. Never put "
+    "the room in the name. If a call fails, retry once with other values "
+    "before you report a problem. Answer with at most four words."
+)
+# Used when the allow-list option is empty. A short tool list keeps the backend
+# model fast and stops it from picking the wrong function. "*" allows all.
+DEFAULT_HA_TOOLS = (
+    "intent__HassTurnOn",
+    "intent__HassTurnOff",
+    "intent__HassSetPosition",
+    "light__HassLightSet",
+    "homeassistant__GetLiveContext",
+)
+DEFAULT_MA_TOOLS = (
+    "players_list_players",
+    "playback_play_media",
+    "playback_pause",
+    "playback_resume",
+    "playback_stop",
+    "playback_next_track",
+    "playback_previous_track",
+    "volume_volume_set",
+    "volume_volume_up",
+    "volume_volume_down",
+    "metadata_recommendation_items",
+    "library_search_tracks",
+    "library_search_albums",
+    "library_search_artists",
+    "library_list_library_playlists",
+)
 DEFAULT_MCP_BASE_URL = "http://supervisor/core/api/mcp"
 DEFAULT_MA_MCP_URL = "http://127.0.0.1:8095/mcp/v1"
 
@@ -156,7 +198,7 @@ class Settings:
             ha_access_token=(
                 _text("HA_ACCESS_TOKEN") or _text("SUPERVISOR_TOKEN")
             ),
-            mcp_tool_allowlist=_csv("MCP_TOOL_ALLOWLIST"),
+            mcp_tool_allowlist=_allowlist("MCP_TOOL_ALLOWLIST", DEFAULT_HA_TOOLS),
             tool_timeout_seconds=_float_alias(
                 ("MCP_REQUEST_TIMEOUT", "TOOL_TIMEOUT_SECONDS"),
                 20.0,
@@ -167,7 +209,7 @@ class Settings:
             ma_mcp_url=_url(_text("MA_MCP_URL") or DEFAULT_MA_MCP_URL),
             ma_access_token=_text("MA_ACCESS_TOKEN"),
             default_media_player=_text("DEFAULT_MEDIA_PLAYER"),
-            ma_tool_allowlist=_csv("MA_TOOL_ALLOWLIST"),
+            ma_tool_allowlist=_allowlist("MA_TOOL_ALLOWLIST", DEFAULT_MA_TOOLS),
             enable_radio_mix=_bool("ENABLE_RADIO_MIX", False),
             log_transcripts=_bool("LOG_TRANSCRIPTS", True),
             log_tool_calls=_bool("LOG_TOOL_CALLS", True),
@@ -248,6 +290,8 @@ def backend_prompt(settings: Settings) -> str:
     lines = []
     if settings.backend_instructions:
         lines.append(settings.backend_instructions)
+    if settings.enable_home_assistant:
+        lines.append(HOME_RULES)
     if settings.enable_web_search:
         lines.append(
             "Keep a web-search answer to "
@@ -319,6 +363,16 @@ def _url(value: str) -> str:
 
 def _csv(name: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in os.environ.get(name, "").split(",") if part.strip())
+
+
+def _allowlist(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """Empty means the built-in minimal list. A single * means every tool."""
+    names = _csv(name)
+    if not names:
+        return default
+    if "*" in names:
+        return ()
+    return names
 
 
 def _bool(name: str, default: bool) -> bool:

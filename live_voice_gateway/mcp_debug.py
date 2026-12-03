@@ -7,6 +7,7 @@ functions on the Live session.
 
 import json
 import logging
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -119,13 +120,10 @@ class HomeAssistantClient:
         return
 
     def _call_locked(self, name: str, arguments: str) -> tuple[int, str]:
-        try:
-            payload = json.loads(arguments) if arguments else {}
-        except json.JSONDecodeError:
-            payload = {}
-        if not isinstance(payload, dict):
-            payload = {}
-        payload = self._prepare_payload(name, payload)
+        payload = self._prepare_payload(name, _arguments_object(arguments))
+        return self._send_locked(name, payload)
+
+    def _send_locked(self, name: str, payload: dict) -> tuple[int, str]:
         self._rpc_id += 1
         body = json.dumps(
             {
@@ -155,6 +153,14 @@ class HomeAssistantClient:
         return {}
 
 
+def _arguments_object(arguments: str) -> dict:
+    try:
+        payload = json.loads(arguments) if arguments else {}
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _initialize_body() -> str:
     return json.dumps(
         {
@@ -164,7 +170,7 @@ def _initialize_body() -> str:
             "params": {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.4"},
+                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.5"},
             },
         }
     )
@@ -265,6 +271,145 @@ def _log_body(label: str, body: str) -> None:
     if len(compact) > 500:
         compact = compact[:500] + "..."
     logger.info("MCP %s response: %s", label, compact or "<empty>")
+
+
+_DEVICE_TOOLS = {"HassTurnOn", "HassTurnOff", "HassSetPosition", "HassLightSet"}
+_LOOKUP_TOOLS = {"GetLiveContext"}
+_COVER_CLASSES = {
+    "awning", "blind", "curtain", "damper", "door", "garage", "gate", "shade",
+    "shutter", "window",
+}
+_ARTICLE = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen)\s+", re.IGNORECASE)
+_IN_ROOM = re.compile(
+    r"^(?P<name>.+?)\s+(?:in\s+der|in\s+dem|in\s+den|im)\s+(?P<area>.+)$",
+    re.IGNORECASE,
+)
+_MAX_RETRIES = 4
+
+
+class HomeAssistantIntentClient(HomeAssistantClient):
+    """Home Assistant client that repairs common voice-model mistakes.
+
+    A small backend model often puts the room in the device name, guesses a
+    domain, or fills color fields nobody asked for. Home Assistant matches
+    names exactly, so those calls fail. Fixing the arguments and retrying here
+    takes milliseconds. Another model round would take seconds.
+    """
+
+    def _prepare_payload(self, name: str, payload: dict) -> dict:
+        short = _short_name(name)
+        if short not in _DEVICE_TOOLS and short not in _LOOKUP_TOOLS:
+            return payload
+        prepared = {key: value for key, value in payload.items() if not _blank(value)}
+        spoken = str(prepared.get("name") or "").strip()
+        if spoken:
+            spoken = _ARTICLE.sub("", spoken).strip()
+            area = str(prepared.get("area") or "").strip()
+            match = _IN_ROOM.match(spoken)
+            if match and (not area or area.casefold() == match["area"].strip().casefold()):
+                spoken = match["name"].strip()
+                prepared["area"] = match["area"].strip()
+            prepared["name"] = spoken
+        if short == "HassLightSet":
+            prepared.pop("color", None)
+            prepared.pop("temperature", None)
+        if not _keeps_device_class(prepared):
+            prepared.pop("device_class", None)
+        return prepared
+
+    def _call_locked(self, name: str, arguments: str) -> tuple[int, str]:
+        payload = self._prepare_payload(name, _arguments_object(arguments))
+        status, output = self._send_locked(name, payload)
+        short = _short_name(name)
+        if status != 200 or (short not in _DEVICE_TOOLS and short not in _LOOKUP_TOOLS):
+            return status, output
+        ok, names = _intent_outcome(output, self.label)
+        tried = 0
+        for retry_name, retry_payload in self._retries(name, payload):
+            if ok or tried >= _MAX_RETRIES:
+                break
+            tried += 1
+            logger.info("Home Assistant retry %s %s", retry_name, retry_payload)
+            retry_status, retry_output = self._send_locked(retry_name, retry_payload)
+            if retry_status != 200:
+                return retry_status, retry_output
+            ok, names = _intent_outcome(retry_output, self.label)
+            output = retry_output
+        if short in _LOOKUP_TOOLS:
+            return status, output
+        if ok:
+            return status, f"Done: {', '.join(names)}." if names else "Done."
+        return status, (
+            f"Failed, nothing changed: {_short_failure(output)} "
+            "Ask the user for the exact device name."
+        )
+
+    def _retries(self, name: str, payload: dict):
+        """Looser versions of a failed call, cheapest and safest first."""
+        short = _short_name(name)
+        loose = dict(payload)
+        loose.pop("domain", None)
+        loose.pop("device_class", None)
+        if loose != payload:
+            yield name, loose
+        spoken = str(loose.get("name") or "")
+        words = spoken.split()
+        if not loose.get("area") and len(words) > 1:
+            # "Rolladen Kinderzimmer" can be name plus room, or room plus name.
+            yield name, {**loose, "name": " ".join(words[:-1]), "area": words[-1]}
+            yield name, {**loose, "name": words[-1], "area": " ".join(words[:-1])}
+        if short == "HassLightSet" and loose.get("brightness") in (None, 100):
+            turn_on = self._tool_named("HassTurnOn")
+            if turn_on:
+                base = {k: v for k, v in loose.items() if k in ("name", "area", "floor")}
+                yield turn_on, base
+
+    def _tool_named(self, short: str) -> str:
+        for tool in self._tools:
+            full = str(tool.get("name") or "")
+            if _short_name(full) == short and (not self.allowlist or full in self.allowlist):
+                return full
+        return ""
+
+
+def _short_name(name: str) -> str:
+    return name.rsplit("__", 1)[-1]
+
+
+def _blank(value) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _keeps_device_class(payload: dict) -> bool:
+    classes = payload.get("device_class")
+    if _blank(classes):
+        return False
+    values = classes if isinstance(classes, list) else [classes]
+    return all(str(value).strip().casefold() in _COVER_CLASSES for value in values)
+
+
+def _intent_outcome(output: str, label: str) -> tuple[bool, list[str]]:
+    """Return whether the call worked and the names it changed."""
+    if output.startswith(f"{label} error") or output.startswith("Error"):
+        return False, []
+    parsed = _decode_json(output)
+    if not isinstance(parsed, dict):
+        return True, []
+    if parsed.get("response_type") == "error":
+        return False, []
+    data = parsed.get("data")
+    if not isinstance(data, dict):
+        return True, []
+    failed = data.get("failed") or []
+    success = [item for item in data.get("success") or [] if isinstance(item, dict)]
+    entities = [str(item.get("name")) for item in success if item.get("type") == "entity"]
+    names = entities or [str(item.get("name")) for item in success if item.get("name")]
+    return bool(success) and not failed, names
+
+
+def _short_failure(output: str) -> str:
+    compact = " ".join(output.split())
+    return compact[:200] if compact else "no matching device."
 
 
 class RadioMixDisabled(Exception):
