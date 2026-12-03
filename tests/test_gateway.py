@@ -12,6 +12,16 @@ from live_voice_gateway.config import (
     backend_prompt,
     build_instructions,
 )
+from live_voice_gateway.ha_status import (
+    AUTH_ERROR,
+    CREDIT_EXHAUSTED,
+    ERROR,
+    RATE_LIMITED,
+    StatusReporter,
+    api_url_from,
+    classify_error,
+    classify_status,
+)
 from live_voice_gateway.mcp_debug import (
     HomeAssistantClient,
     HomeAssistantIntentClient,
@@ -694,6 +704,98 @@ class ParkedSessionTests(unittest.TestCase):
         _parked["192.168.178.52"] = parked
         self.assertIsNone(take_parked("192.168.178.52", now=10.0 + PARK_SECONDS + 0.1))
         self.assertIn("192.168.178.52", _parked)
+
+
+class _InlineExecutor:
+    """Runs submitted work at once, so a test can read the calls in order."""
+
+    def submit(self, fn, *args):
+        fn(*args)
+
+    def shutdown(self, wait=False):
+        return
+
+
+class StatusTests(unittest.TestCase):
+    CREDIT = {
+        "type": "invalid_request_error",
+        "code": "credit_balance_exhausted",
+        "message": "You have no credits remaining.",
+    }
+
+    def reporter(self):
+        status = StatusReporter("http://ha/api", "token")
+        status._executor = _InlineExecutor()
+        calls = []
+        status._post = lambda path, body: calls.append((path, body)) or True
+        return status, calls
+
+    def test_exhausted_credit_is_classified(self):
+        error = classify_error(self.CREDIT)
+        self.assertEqual(error.state, CREDIT_EXHAUSTED)
+        self.assertEqual(error.code, "credit_balance_exhausted")
+
+    def test_other_errors_are_classified(self):
+        self.assertEqual(classify_error({"code": "invalid_api_key"}).state, AUTH_ERROR)
+        self.assertEqual(classify_error({"code": "rate_limit_exceeded"}).state, RATE_LIMITED)
+        self.assertEqual(classify_error({"code": "boom"}).state, ERROR)
+        self.assertEqual(classify_error("plain text").state, ERROR)
+
+    def test_handshake_status_names_a_cause(self):
+        self.assertEqual(classify_status(401).state, AUTH_ERROR)
+        self.assertEqual(classify_status(429).state, RATE_LIMITED)
+        self.assertIsNone(classify_status(500))
+
+    def test_live_error_event_carries_the_error(self):
+        session = LiveSession(voice="marin", instructions="x")
+        effect = session.handle_server_event({"type": "error", "error": self.CREDIT})
+        self.assertEqual(effect.error, self.CREDIT)
+        self.assertIn("credit_balance_exhausted", effect.log)
+
+    def test_rest_url_comes_from_a_custom_mcp_url(self):
+        self.assertEqual(api_url_from(""), "http://supervisor/core/api")
+        self.assertEqual(
+            api_url_from("http://ha.local:8123/api/mcp/assist"), "http://ha.local:8123/api"
+        )
+        self.assertEqual(api_url_from("http://x/api/mcp", "http://y/api/"), "http://y/api")
+
+    def test_exhausted_credit_sets_the_sensor_and_notifies_once(self):
+        status, calls = self.reporter()
+        status.start()
+        status.session_opened()
+        status.failed(classify_error(self.CREDIT))
+        status.failed(classify_error(self.CREDIT))
+        states = [body["state"] for path, body in calls if path.startswith("/states/")]
+        self.assertEqual(states, ["ready", "active", "credit_exhausted"])
+        created = [p for p, _ in calls if p.endswith("persistent_notification/create")]
+        self.assertEqual(len(created), 1)
+        sensor = [b for p, b in calls if p.startswith("/states/")][-1]
+        self.assertEqual(sensor["attributes"]["last_error_code"], "credit_balance_exhausted")
+
+    def test_error_stays_until_openai_answers_again(self):
+        status, calls = self.reporter()
+        status.start()
+        status.failed(classify_error(self.CREDIT))
+        status.session_closed()
+        status.session_opened()
+        self.assertEqual(status.state, CREDIT_EXHAUSTED)
+        status.working()
+        self.assertEqual(status.state, "active")
+        dismissed = [p for p, _ in calls if p.endswith("persistent_notification/dismiss")]
+        self.assertEqual(len(dismissed), 1)
+        self.assertEqual(calls[-2][1]["attributes"]["last_error_code"], "credit_balance_exhausted")
+
+    def test_other_errors_do_not_notify(self):
+        status, calls = self.reporter()
+        status.failed(classify_error({"code": "invalid_api_key"}))
+        self.assertFalse([p for p, _ in calls if "persistent_notification" in p])
+
+    def test_disabled_reporter_does_nothing(self):
+        status = StatusReporter("http://ha/api", "", enabled=True)
+        self.assertFalse(status.enabled)
+        status.start()
+        status.failed(classify_error(self.CREDIT))
+        self.assertEqual(status.state, CREDIT_EXHAUSTED)
 
 
 if __name__ == "__main__":

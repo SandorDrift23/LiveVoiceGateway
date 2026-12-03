@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import dotenv
 
+from live_voice_gateway.ha_status import DEFAULT_API_URL, api_url_from
+
 DEFAULT_EXPRESSION = "Warm, friendly, and natural."
 DEFAULT_REPLY = (
     "Keep answers short and natural. Usually use one or two sentences. "
@@ -136,6 +138,8 @@ class Settings:
     ha_access_token: str = ""
     mcp_tool_allowlist: tuple[str, ...] = ()
     tool_timeout_seconds: float = 20.0
+    publish_status: bool = True
+    ha_api_url: str = DEFAULT_API_URL
     enable_music_assistant: bool = False
     ma_mcp_url: str = DEFAULT_MA_MCP_URL
     ma_access_token: str = ""
@@ -205,6 +209,8 @@ class Settings:
                 minimum=1.0,
                 maximum=120.0,
             ),
+            publish_status=_bool("PUBLISH_STATUS", True),
+            ha_api_url=api_url_from(_text("HA_MCP_URL"), _text("HA_API_URL")),
             enable_music_assistant=_bool("ENABLE_MUSIC_ASSISTANT", False),
             ma_mcp_url=_url(_text("MA_MCP_URL") or DEFAULT_MA_MCP_URL),
             ma_access_token=_text("MA_ACCESS_TOKEN"),

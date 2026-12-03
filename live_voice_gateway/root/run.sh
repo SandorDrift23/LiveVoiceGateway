@@ -53,6 +53,7 @@ MCP_TOOL_ALLOWLIST="$(read_optional 'home_assistant.mcp_tool_allowlist' 'mcp_too
 WEBSOCKET_PORT="$(read_pref 'home_assistant.websocket_port' 'websocket_port')"
 LOG_TRANSCRIPTS="$(read_pref 'home_assistant.log_transcripts' 'log_transcripts')"
 LOG_TOOL_CALLS="$(read_pref 'home_assistant.log_tool_calls' 'log_tool_calls')"
+PUBLISH_STATUS="$(read_optional 'home_assistant.publish_status' 'publish_status')"
 ENABLE_MUSIC_ASSISTANT="$(read_optional 'music_assistant.enable_music_assistant' 'enable_music_assistant')"
 ENABLE_RADIO_MIX="$(read_optional 'music_assistant.enable_radio_mix' 'enable_radio_mix')"
 MA_MCP_URL="$(read_optional 'music_assistant.ma_mcp_url' 'ma_mcp_url')"
@@ -222,6 +223,7 @@ export_if_present() {
 }
 
 export_if_present LIVE_URL "${LIVE_URL}"
+export_if_present PUBLISH_STATUS "${PUBLISH_STATUS}"
 export_if_present HA_MCP_URL "${HA_MCP_URL}"
 export_if_present MCP_TOOL_ALLOWLIST "${MCP_TOOL_ALLOWLIST}"
 export_if_present MA_MCP_URL "${MA_MCP_URL}"

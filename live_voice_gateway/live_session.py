@@ -39,6 +39,7 @@ class LiveEffect:
     transcript: bool = False
     tool: bool = False
     activity: bool = False
+    error: object = None
     tool_calls: tuple[ToolCall, ...] = ()
     outbound: tuple[dict, ...] = field(default_factory=tuple)
 
@@ -138,7 +139,10 @@ class LiveSession:
         if kind == "response.event":
             return self._response_event(event)
         if kind == "error":
-            return LiveEffect(log=f"live error: {event.get('error')}")
+            return LiveEffect(
+                log=f"live error: {event.get('error')}",
+                error=event.get("error") or "unknown error",
+            )
         return LiveEffect()
 
     def interrupt(self) -> LiveEffect:

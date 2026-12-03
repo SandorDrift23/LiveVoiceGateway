@@ -159,6 +159,13 @@ configuration:
       log_tool_calls:
         name: Log tool calls
         description: Writes Home Assistant and web-search tool activity to the log. Default is enabled.
+      publish_status:
+        name: Publish status sensor
+        description: >-
+          Writes sensor.live_voice_gateway_status to Home Assistant (ready,
+          active, credit_exhausted, auth_error, rate_limited, or error) and
+          creates a notification when the OpenAI credit is used up. Default is
+          enabled.
   music_assistant:
     name: Music Assistant
     description: >-

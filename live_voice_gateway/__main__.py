@@ -5,6 +5,7 @@ import logging
 import sys
 
 from live_voice_gateway.config import Settings
+from live_voice_gateway.ha_status import StatusReporter
 from live_voice_gateway.mcp_debug import (
     HomeAssistantIntentClient,
     MusicAssistantClient,
@@ -54,10 +55,16 @@ def main() -> None:
             logging.getLogger(__name__).warning(
                 "Music Assistant is enabled but MA_ACCESS_TOKEN is empty"
             )
+    status = None
+    if settings.publish_status and settings.ha_access_token:
+        status = StatusReporter(settings.ha_api_url, settings.ha_access_token)
     try:
-        asyncio.run(serve(settings, ToolRouter(clients) if clients else None))
+        asyncio.run(serve(settings, ToolRouter(clients) if clients else None, status))
     except KeyboardInterrupt:
         return
+    finally:
+        if status is not None:
+            status.close()
 
 
 if __name__ == "__main__":

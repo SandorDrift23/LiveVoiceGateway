@@ -1,5 +1,5 @@
 name: Live Voice Gateway
-version: "0.2.5"
+version: "0.2.6"
 slug: live_voice_gateway
 description: Full-duplex GPT-Live voice gateway for Home Assistant Voice PE
 url: https://github.com/SandorDrift23/LiveVoiceGateway
@@ -70,6 +70,7 @@ options:
     websocket_port: 8080
     log_transcripts: true
     log_tool_calls: true
+    publish_status: true
   music_assistant:
     enable_music_assistant: false
     enable_radio_mix: false
@@ -110,6 +111,7 @@ schema:
     websocket_port: "int(1,65535)"
     log_transcripts: bool
     log_tool_calls: bool
+    publish_status: bool
   music_assistant:
     enable_music_assistant: bool
     enable_radio_mix: bool

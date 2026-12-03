@@ -8,6 +8,7 @@ import time
 import websockets
 
 from live_voice_gateway.config import Settings, backend_prompt, build_instructions
+from live_voice_gateway.ha_status import StatusReporter, classify_error, classify_status
 from live_voice_gateway.live_session import LIVE_RATE, LiveSession
 from live_voice_gateway.mcp_debug import ToolRouter
 from live_voice_gateway.protocol import (
@@ -64,6 +65,7 @@ class LiveLink:
         self.tools_in_flight = 0
         self.parked_at: float | None = None
         self.home: ToolRouter | None = None
+        self.status: StatusReporter | None = None
         self.tool_lock = asyncio.Lock()
         self.live_send_lock = asyncio.Lock()
         # Microphone audio is continuous. Keep only a short queue so a slow
@@ -238,9 +240,25 @@ def conversation_is_idle(link: LiveLink, now: float) -> bool:
     return quiet >= limit
 
 
+def _report_effect(link: LiveLink, effect) -> None:
+    status = link.status
+    if status is None:
+        return
+    if effect.error is not None:
+        status.failed(classify_error(effect.error))
+    elif effect.audio or effect.tool:
+        status.working()
+
+
+def _report_closed(link: LiveLink) -> None:
+    if link.status is not None:
+        link.status.session_closed()
+
+
 async def _apply(link: LiveLink, effect) -> None:
     if _visible_log(link, effect):
         logger.info(effect.log)
+    _report_effect(link, effect)
     if counts_as_activity(effect):
         link.last_activity = time.monotonic()
     if effect.flush:
@@ -286,6 +304,7 @@ async def _close_link(link: LiveLink) -> None:
         except (asyncio.CancelledError, Exception):
             pass
     _drop_parked(link)
+    _report_closed(link)
 
 
 async def _read_live(link: LiveLink, generation: int) -> None:
@@ -325,6 +344,7 @@ async def _read_live(link: LiveLink, generation: int) -> None:
     if idle is not None and idle is not asyncio.current_task():
         idle.cancel()
     _drop_parked(link)
+    _report_closed(link)
 
 
 async def _run_tool(link: LiveLink, generation: int, call) -> None:
@@ -383,8 +403,15 @@ async def _expire_parked(ip: str, link: LiveLink) -> None:
 class DeviceConnection:
     """One device socket. An OpenAI session can outlive that socket briefly."""
 
-    def __init__(self, socket, settings: Settings, tools: ToolRouter | None = None):
+    def __init__(
+        self,
+        socket,
+        settings: Settings,
+        tools: ToolRouter | None = None,
+        status: StatusReporter | None = None,
+    ):
         self._socket = socket
+        self._status = status
         self._settings = settings
         self._tools = tools
         self._device: dict | None = None
@@ -475,6 +502,7 @@ class DeviceConnection:
         link = LiveLink(self._socket, self._device, self._settings)
         self._link = link
         link.home = self._tools
+        link.status = self._status
         link.opening = True
         link.last_activity = time.monotonic()
         try:
@@ -515,6 +543,8 @@ class DeviceConnection:
             link.reader = asyncio.create_task(_read_live(link, generation))
             link.idle_task = asyncio.create_task(_watch_idle(link))
             link.last_activity = time.monotonic()
+            if self._status is not None:
+                self._status.session_opened()
             await _send_json(link, phase_message("listening"))
             logger.info(
                 "Live session opened (backend %s, web search %s, Home Assistant tools %s, Music Assistant tools %s)",
@@ -531,11 +561,20 @@ class DeviceConnection:
                 logger.warning(
                     "Music Assistant tools are not attached to this Live session"
                 )
-        except Exception:
+        except Exception as exc:
             logger.exception("Could not open Live session")
+            self._report_open_failure(exc)
             await _close_link(link)
         finally:
             link.opening = False
+
+    def _report_open_failure(self, exc: Exception) -> None:
+        if self._status is None:
+            return
+        response = getattr(exc, "response", None)
+        error = classify_status(getattr(response, "status_code", 0))
+        if error is not None:
+            self._status.failed(error)
 
     async def _on_audio(self, pcm: bytes) -> None:
         link = self._link
@@ -605,14 +644,18 @@ class DeviceConnection:
         asyncio.create_task(_expire_parked(ip, link))
 
 
-async def serve(settings: Settings, tools: ToolRouter | None = None) -> None:
+async def serve(
+    settings: Settings,
+    tools: ToolRouter | None = None,
+    status: StatusReporter | None = None,
+) -> None:
     asyncio.get_running_loop().set_exception_handler(_ignore_dead_windows_socket)
 
     async def handler(socket) -> None:
         peer = getattr(socket, "remote_address", None)
         logger.info("Device socket open: %s", peer)
         try:
-            await DeviceConnection(socket, settings, tools).run()
+            await DeviceConnection(socket, settings, tools, status).run()
         finally:
             logger.info("Device socket closed: %s", peer)
 
@@ -627,6 +670,8 @@ async def serve(settings: Settings, tools: ToolRouter | None = None) -> None:
             "on" if settings.enable_home_assistant else "off",
             "on" if settings.enable_music_assistant else "off",
         )
+        if status is not None:
+            status.start()
         try:
             await asyncio.Future()
         except asyncio.CancelledError:

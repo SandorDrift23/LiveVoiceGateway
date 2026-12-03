@@ -59,6 +59,30 @@ URL** empty to use `http://127.0.0.1:8095/mcp/v1`.
 
 Changing the voice takes effect when a new GPT-Live conversation starts.
 
+## Status sensor
+
+With **Publish status sensor** on (default), the add-on writes
+`sensor.live_voice_gateway_status` to Home Assistant. The state is one of:
+
+| State | Meaning |
+| --- | --- |
+| `ready` | Running, no conversation open. |
+| `active` | A GPT-Live conversation is open. |
+| `credit_exhausted` | The OpenAI account has no credit left. |
+| `auth_error` | OpenAI rejected the API key. |
+| `rate_limited` | OpenAI refused the connection because of a rate limit. |
+| `error` | Another error from OpenAI. |
+
+The attributes `last_error_code`, `last_error_message`, and `last_error_at`
+keep the most recent error. An error state stays until OpenAI answers
+successfully again. When the credit is used up, the add-on also creates a
+persistent notification, which disappears after the next successful answer.
+
+OpenAI offers no API to read the remaining credit with a normal key, so the
+amount cannot be shown. The sensor is written through the Home Assistant REST
+API and has no unique id: it does not appear under Devices, and it is empty
+after a Home Assistant restart until the add-on's next state change.
+
 ## Network
 
 The add-on listens on TCP port `8080` using Home Assistant host networking.
