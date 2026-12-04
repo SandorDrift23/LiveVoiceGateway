@@ -61,6 +61,9 @@ enable playback control for that token and leave destructive confirmation off.
 See the add-on [documentation](live_voice_gateway/DOCS.md) for configuration
 details.
 
+Timers and alarm clocks run inside the gateway, not in Home Assistant. See
+**Timers and alarms** in the add-on [documentation](live_voice_gateway/DOCS.md).
+
 ## Run as a Python process
 
 Python 3.11 or newer is required.

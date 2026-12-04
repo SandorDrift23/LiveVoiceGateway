@@ -12,6 +12,7 @@ from live_voice_gateway.mcp_debug import (
     ToolRouter,
 )
 from live_voice_gateway.server import serve
+from live_voice_gateway.timers import TimerManager
 
 
 def main() -> None:
@@ -58,8 +59,15 @@ def main() -> None:
     status = None
     if settings.publish_status and settings.ha_access_token:
         status = StatusReporter(settings.ha_api_url, settings.ha_access_token)
+    timers = (
+        TimerManager(settings.timer_ring_seconds, timezone=settings.timezone)
+        if settings.enable_timers
+        else None
+    )
     try:
-        asyncio.run(serve(settings, ToolRouter(clients) if clients else None, status))
+        asyncio.run(
+            serve(settings, ToolRouter(clients) if clients else None, status, timers)
+        )
     except KeyboardInterrupt:
         return
     finally:

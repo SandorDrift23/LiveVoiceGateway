@@ -23,6 +23,7 @@ from live_voice_gateway.protocol import (
     server_hello,
 )
 from live_voice_gateway.resample import resample_pcm16
+from live_voice_gateway.timers import TimerManager
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,9 @@ class LiveLink:
         self.tools_in_flight = 0
         self.parked_at: float | None = None
         self.home: ToolRouter | None = None
+        self.timers: TimerManager | None = None
+        # Timers belong to the device, not to this Live session.
+        self.device_key = ""
         self.status: StatusReporter | None = None
         self.tool_lock = asyncio.Lock()
         self.live_send_lock = asyncio.Lock()
@@ -357,13 +361,19 @@ async def _read_live(link: LiveLink, generation: int) -> None:
 
 async def _run_tool(link: LiveLink, generation: int, call) -> None:
     home = link.home
-    if home is None or link.session is None:
+    timers = link.timers
+    local = timers is not None and timers.handles(call.name)
+    if link.session is None or (home is None and not local):
         return
     link.tools_in_flight += 1
     link.last_activity = time.monotonic()
     try:
         try:
-            output = await asyncio.to_thread(home.call_tool, call.name, call.arguments)
+            if local:
+                # Timers are in memory and quick, so they run on the event loop.
+                output = timers.call_tool(link.device_key, call.name, call.arguments)
+            else:
+                output = await asyncio.to_thread(home.call_tool, call.name, call.arguments)
         except Exception as exc:
             output = f"Tool call failed: {exc}"
     finally:
@@ -417,14 +427,48 @@ class DeviceConnection:
         settings: Settings,
         tools: ToolRouter | None = None,
         status: StatusReporter | None = None,
+        timers: TimerManager | None = None,
     ):
         self._socket = socket
         self._status = status
         self._settings = settings
         self._tools = tools
+        self._timers = timers
+        self._key = ""
         self._device: dict | None = None
         self._link: LiveLink | None = None
         self._send_lock = asyncio.Lock()
+
+    # Timer device port. A timer rings through the socket itself, because the
+    # Live session, and its link, is gone when the conversation ends.
+
+    @property
+    def output_rate(self) -> int:
+        return int(self._device["output_rate"]) if self._device else 0
+
+    def conversation_active(self) -> bool:
+        link = self._link
+        return link is not None and link.session is not None and not link.close_started
+
+    async def send_audio(self, pcm: bytes) -> bool:
+        try:
+            async with self._send_lock:
+                await self._socket.send(pcm)
+            return True
+        except websockets.exceptions.ConnectionClosed:
+            return False
+
+    async def send_control(self, message: dict) -> None:
+        try:
+            async with self._send_lock:
+                await self._socket.send(json.dumps(message, separators=(",", ":")))
+        except websockets.exceptions.ConnectionClosed:
+            return
+
+    async def _silence_alarm(self, phase: str = "") -> bool:
+        if self._timers is None or not self._key:
+            return False
+        return await self._timers.silence(self._key, phase=phase)
 
     async def run(self) -> None:
         try:
@@ -477,6 +521,10 @@ class DeviceConnection:
                 self._device["device"],
             )
         await self._send_own(server_hello())
+        # The address is the device key. A reconnect keeps its timers.
+        self._key = peer_ip(self._socket) or f"socket-{id(self._socket)}"
+        if self._timers is not None:
+            self._timers.attach(self._key, self)
         await self._adopt_parked()
 
     async def _adopt_parked(self) -> None:
@@ -493,6 +541,7 @@ class DeviceConnection:
             return
         link.socket = self._socket
         link.device = self._device
+        link.device_key = self._key
         link.device_up = True
         link.last_activity = time.monotonic()
         self._link = link
@@ -504,12 +553,15 @@ class DeviceConnection:
         if self._device is None:
             await self._send_own({"type": "error", "error": "hello required before wake"})
             return
+        await self._silence_alarm()
         if self._link is not None:
             await _close_link(self._link)
             self._link = None
         link = LiveLink(self._socket, self._device, self._settings)
         self._link = link
         link.home = self._tools
+        link.timers = self._timers
+        link.device_key = self._key
         link.status = self._status
         link.opening = True
         link.last_activity = time.monotonic()
@@ -517,6 +569,8 @@ class DeviceConnection:
             link.generation += 1
             generation = link.generation
             functions = self._tools.function_tools() if self._tools is not None else []
+            if self._timers is not None:
+                functions = [*functions, *self._timers.function_tools()]
             home_count = self._tools.count("Home Assistant") if self._tools is not None else 0
             music_count = self._tools.count("Music Assistant") if self._tools is not None else 0
             use_backend = (
@@ -528,6 +582,7 @@ class DeviceConnection:
                     self._settings,
                     home_tools=home_count > 0,
                     music_tools=music_count > 0,
+                    timer_tools=self._timers is not None,
                 ),
                 web_search_model=self._settings.backend_model if use_backend else "",
                 include_web_search=self._settings.enable_web_search,
@@ -597,12 +652,18 @@ class DeviceConnection:
     async def _on_interrupt(self) -> None:
         link = self._link
         if link is None or link.session is None:
+            # A ringing timer is stopped for good. The device has already
+            # shown "listening", so send idle after the flush.
+            if await self._silence_alarm(phase="idle"):
+                return
             await self._send_own(flush_message())
             return
+        await self._silence_alarm()
         await _apply(link, link.session.interrupt())
 
     async def _on_end(self) -> None:
         logger.info("Device ended the conversation")
+        await self._silence_alarm()
         link = self._link
         if link is None:
             await self._send_own(phase_message("idle"))
@@ -623,6 +684,8 @@ class DeviceConnection:
             return
 
     async def _release(self) -> None:
+        if self._timers is not None and self._key:
+            self._timers.detach(self._key, self)
         link = self._link
         if link is None:
             return
@@ -656,6 +719,7 @@ async def serve(
     settings: Settings,
     tools: ToolRouter | None = None,
     status: StatusReporter | None = None,
+    timers: TimerManager | None = None,
 ) -> None:
     asyncio.get_running_loop().set_exception_handler(_ignore_dead_windows_socket)
 
@@ -663,7 +727,7 @@ async def serve(
         peer = getattr(socket, "remote_address", None)
         logger.info("Device socket open: %s", peer)
         try:
-            await DeviceConnection(socket, settings, tools, status).run()
+            await DeviceConnection(socket, settings, tools, status, timers).run()
         finally:
             logger.info("Device socket closed: %s", peer)
 

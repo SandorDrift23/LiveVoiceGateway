@@ -6,6 +6,9 @@ requires-python = ">=3.11"
 dependencies = [
   "python-dotenv>=1.0.0",
   "websockets>=13.0",
+  # Windows has no system timezone database. The Home Assistant add-on uses
+  # the one in its image.
+  "tzdata; platform_system == 'Windows'",
 ]
 
 [project.scripts]
@@ -17,3 +20,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["live_voice_gateway*"]
+
+[tool.setuptools.package-data]
+live_voice_gateway = ["sounds/*.wav"]

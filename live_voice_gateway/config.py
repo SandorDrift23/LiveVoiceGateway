@@ -43,6 +43,25 @@ DEFAULT_BACKEND = (
     "weather, news, opening hours, and prices. Never use web search for a "
     "device request or for an answer you already know."
 )
+TIMER_VOICE_RULES = (
+    "Hand a request to set, check, or cancel a timer or an alarm clock "
+    "(Wecker) to the backend right away, in the user's words. Timer stopp, "
+    "Timer aus, Wecker aus, and abbrechen are cancel requests. Say a timer or "
+    "alarm is set or cancelled only after the tool result confirms it, and "
+    "say the time the result names."
+)
+TIMER_BACKEND_RULES = (
+    "Timer and alarm rules. For any timer or Wecker request call set_timer, "
+    "set_alarm, cancel_timer, or timer_status in the same step, and never a "
+    "Home Assistant function. A length such as 5 Minuten is set_timer: give "
+    "hours, minutes, and seconds, using only what the user said. A clock time "
+    "such as Wecker auf 17:32 is set_alarm: give a 24-hour hour and minute. "
+    "Use an afternoon or evening hour only when the user says so, otherwise "
+    "use the hour as said. Give a name only if the user gave one. Timer stopp, "
+    "Timer aus, Wecker aus, and abbrechen are cancel_timer: pass kind timer "
+    "or alarm when the user says Timer or Wecker, and a name only when the "
+    "user names it. Return a short confirmation."
+)
 DEFAULT_BACKEND_MODEL = "gpt-5.4-nano"
 # Always appended to the backend prompt, so an older saved add-on option cannot
 # hide it. The gateway also repairs these mistakes in the tool arguments.
@@ -148,6 +167,8 @@ class Settings:
     enable_radio_mix: bool = False
     log_transcripts: bool = True
     log_tool_calls: bool = True
+    enable_timers: bool = True
+    timer_ring_seconds: float = 30.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -219,12 +240,20 @@ class Settings:
             enable_radio_mix=_bool("ENABLE_RADIO_MIX", False),
             log_transcripts=_bool("LOG_TRANSCRIPTS", True),
             log_tool_calls=_bool("LOG_TOOL_CALLS", True),
+            enable_timers=_bool("ENABLE_TIMERS", True),
+            timer_ring_seconds=_float(
+                "TIMER_RING_SECONDS", 30.0, minimum=1.0, maximum=600.0
+            ),
         )
         return cls(**{**settings.__dict__, "instructions": build_instructions(settings)})
 
 
 def build_instructions(
-    settings: Settings, *, home_tools: bool = False, music_tools: bool = False
+    settings: Settings,
+    *,
+    home_tools: bool = False,
+    music_tools: bool = False,
+    timer_tools: bool = False,
 ) -> str:
     """Join the preference fields into the single prompt gpt-live-1 accepts."""
     lines = [f"You are {settings.assistant_name}, a voice assistant."]
@@ -284,6 +313,8 @@ def build_instructions(
                 "Music Assistant is not connected. If asked to play music, say "
                 "that you cannot do that yet."
             )
+    if timer_tools:
+        lines.append(TIMER_VOICE_RULES)
     if settings.enable_web_search and settings.web_search_instructions:
         lines.append(settings.web_search_instructions)
     if settings.extra_instructions:
@@ -298,6 +329,8 @@ def backend_prompt(settings: Settings) -> str:
         lines.append(settings.backend_instructions)
     if settings.enable_home_assistant:
         lines.append(HOME_RULES)
+    if settings.enable_timers:
+        lines.append(TIMER_BACKEND_RULES)
     if settings.enable_web_search:
         lines.append(
             "Keep a web-search answer to "

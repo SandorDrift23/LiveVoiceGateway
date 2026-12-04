@@ -12,6 +12,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY *.py /app/live_voice_gateway/
+COPY sounds/ /app/live_voice_gateway/sounds/
 COPY root/ /
 RUN chmod a+x /run.sh
 

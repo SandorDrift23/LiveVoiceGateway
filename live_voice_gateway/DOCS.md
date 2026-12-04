@@ -59,6 +59,39 @@ URL** empty to use `http://127.0.0.1:8095/mcp/v1`.
 
 Changing the voice takes effect when a new GPT-Live conversation starts.
 
+## Timers and alarms
+
+Say, for example, "Timer auf 5 Minuten" or "Wecker auf 17:32". The gateway
+counts down and rings on the speaker that set it. Each device has its own
+timers and alarms, keyed by its network address. A named timer ("Pizza-Timer,
+10 Minuten"), several at once, "wie lange noch", and "Timer abbrechen" or
+"Wecker aus" work the same way.
+
+- **Alarm clock:** An alarm rings once, at the next time the clock shows that
+  time: today if it is still ahead, otherwise tomorrow. It uses the
+  **Timezone** option. The assistant says which day it set. There are no
+  repeating alarms.
+- **Ring duration:** **Ring duration** sets, in seconds, how long a finished
+  timer or alarm rings at most (default 30). It then stops by itself.
+- **Stop:** A wake word, the stop word, or the device button silences a ringing
+  timer or alarm at once. "Timer stopp", "Timer aus", or "Wecker aus" after the
+  wake word also works, and the same words cancel one that has not rung yet.
+- **Sound:** `live_voice_gateway/sounds/timer.wav`, a 16-bit PCM WAV file of any
+  rate, mono or stereo. It is looped with a one-second pause. To change it,
+  replace the file and rebuild the add-on. If the file cannot be read, a plain
+  beep is used.
+- **Conversation:** A timer that ends while you are talking waits for the
+  conversation to finish, for at most 20 seconds, and then rings.
+- **Limits:** Timers and alarms are kept in memory, so a gateway or add-on
+  restart forgets them. A device that is offline when one ends hears it when
+  it reconnects, but only inside the ring duration. The longest timer is 24
+  hours.
+
+Turn **Timers and alarms** off to remove these functions from the assistant.
+They are not Home Assistant timer entities and do not appear in Home
+Assistant. If the gateway cannot find the configured timezone, alarms use the
+computer's local time and the log says so.
+
 ## Status sensor
 
 With **Publish status sensor** on (default), the add-on writes

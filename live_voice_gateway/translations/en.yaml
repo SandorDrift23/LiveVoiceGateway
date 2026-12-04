@@ -80,6 +80,17 @@ configuration:
       reconnect_grace_seconds:
         name: Device reconnect grace
         description: Seconds to preserve a conversation while the voice device reconnects.
+      enable_timers:
+        name: Timers and alarms
+        description: >-
+          Lets the voice assistant set, check, and cancel timers and alarm
+          clocks. They ring on the device that set them. Default is enabled.
+      timer_ring_seconds:
+        name: Ring duration
+        description: >-
+          Seconds a finished timer or alarm rings on its device before it stops
+          by itself. A wake word, the stop word, or the button stops it
+          sooner. Default 30.
   web_search:
     name: Backend and web search
     description: >-

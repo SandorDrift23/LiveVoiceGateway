@@ -58,6 +58,8 @@ options:
     unit_system: metric
     conversation_idle_timeout: 12
     reconnect_grace_seconds: 8
+    enable_timers: true
+    timer_ring_seconds: 30
   web_search:
     enable_web_search: true
     web_search_idle_timeout: 45
@@ -95,6 +97,8 @@ schema:
     unit_system: "list(metric|us)"
     conversation_idle_timeout: "float(2,120)"
     reconnect_grace_seconds: "float(1,60)"
+    enable_timers: bool?
+    timer_ring_seconds: "int(1,600)?"
   web_search:
     enable_web_search: bool
     web_search_idle_timeout: "float(2,180)"
