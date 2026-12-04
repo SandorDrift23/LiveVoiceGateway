@@ -46,7 +46,7 @@ def server_hello() -> dict[str, Any]:
 
 
 def phase_message(phase: str) -> dict[str, str]:
-    if phase not in {"listening", "speaking", "idle"}:
+    if phase not in {"listening", "speaking", "idle", "credit"}:
         raise ValueError(f"unknown phase {phase}")
     return {"type": "phase", "phase": phase}
 

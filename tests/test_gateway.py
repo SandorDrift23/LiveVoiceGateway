@@ -37,7 +37,9 @@ from live_voice_gateway.protocol import flush_message, loads_hello, phase_messag
 from live_voice_gateway.resample import resample_pcm16
 from live_voice_gateway.server import (
     PARK_SECONDS,
+    LiveLink,
     _parked,
+    _report_effect,
     conversation_is_idle,
     counts_as_activity,
     enqueue_uplink,
@@ -789,6 +791,38 @@ class StatusTests(unittest.TestCase):
         status, calls = self.reporter()
         status.failed(classify_error({"code": "invalid_api_key"}))
         self.assertFalse([p for p, _ in calls if "persistent_notification" in p])
+
+    def test_credit_is_a_known_phase(self):
+        self.assertEqual(phase_message("credit"), {"type": "phase", "phase": "credit"})
+        with self.assertRaises(ValueError):
+            phase_message("unknown")
+
+    def test_credit_phase_reaches_the_device_without_status_publishing(self):
+        sent = []
+
+        class Socket:
+            async def send(self, text):
+                sent.append(text)
+
+        link = LiveLink(Socket(), {"output_rate": 24000}, Settings(openai_api_key="x"))
+        link.device_up = True
+        link.status = None
+        effect = LiveEffect(error=self.CREDIT, log="live error")
+        asyncio.run(_report_effect(link, effect))
+        self.assertEqual(sent, ['{"type":"phase","phase":"credit"}'])
+
+    def test_other_errors_do_not_show_the_credit_animation(self):
+        sent = []
+
+        class Socket:
+            async def send(self, text):
+                sent.append(text)
+
+        link = LiveLink(Socket(), {"output_rate": 24000}, Settings(openai_api_key="x"))
+        link.device_up = True
+        link.status = None
+        asyncio.run(_report_effect(link, LiveEffect(error={"code": "boom"})))
+        self.assertEqual(sent, [])
 
     def test_disabled_reporter_does_nothing(self):
         status = StatusReporter("http://ha/api", "", enabled=True)

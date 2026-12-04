@@ -75,7 +75,9 @@ With **Publish status sensor** on (default), the add-on writes
 
 The attributes `last_error_code`, `last_error_message`, and `last_error_at`
 keep the most recent error. An error state stays until OpenAI answers
-successfully again. When the credit is used up, the add-on also creates a
+successfully again. On a Voice PE, a `credit_exhausted` error also starts a
+five-second pink animation on the LED ring. The firmware needs the matching
+`credit` phase, which is in the Voice PE firmware in `boards/voice-pe.yaml`. When the credit is used up, the add-on also creates a
 persistent notification, which disappears after the next successful answer.
 
 OpenAI offers no API to read the remaining credit with a normal key, so the

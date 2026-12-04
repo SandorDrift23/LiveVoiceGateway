@@ -8,7 +8,12 @@ import time
 import websockets
 
 from live_voice_gateway.config import Settings, backend_prompt, build_instructions
-from live_voice_gateway.ha_status import StatusReporter, classify_error, classify_status
+from live_voice_gateway.ha_status import (
+    CREDIT_EXHAUSTED,
+    StatusReporter,
+    classify_error,
+    classify_status,
+)
 from live_voice_gateway.live_session import LIVE_RATE, LiveSession
 from live_voice_gateway.mcp_debug import ToolRouter
 from live_voice_gateway.protocol import (
@@ -240,14 +245,17 @@ def conversation_is_idle(link: LiveLink, now: float) -> bool:
     return quiet >= limit
 
 
-def _report_effect(link: LiveLink, effect) -> None:
-    status = link.status
-    if status is None:
-        return
+async def _report_effect(link: LiveLink, effect) -> None:
     if effect.error is not None:
-        status.failed(classify_error(effect.error))
-    elif effect.audio or effect.tool:
-        status.working()
+        error = classify_error(effect.error)
+        if link.status is not None:
+            link.status.failed(error)
+        if error.state == CREDIT_EXHAUSTED:
+            # The device shows a short pink animation. It ends on its own after
+            # a few seconds, so the gateway sends this only once per error.
+            await _send_json(link, phase_message("credit"))
+    elif (effect.audio or effect.tool) and link.status is not None:
+        link.status.working()
 
 
 def _report_closed(link: LiveLink) -> None:
@@ -258,7 +266,7 @@ def _report_closed(link: LiveLink) -> None:
 async def _apply(link: LiveLink, effect) -> None:
     if _visible_log(link, effect):
         logger.info(effect.log)
-    _report_effect(link, effect)
+    await _report_effect(link, effect)
     if counts_as_activity(effect):
         link.last_activity = time.monotonic()
     if effect.flush:
