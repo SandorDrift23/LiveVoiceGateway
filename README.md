@@ -115,3 +115,25 @@ python -m unittest discover -s tests
 
 The gateway intentionally has only two runtime Python dependencies:
 `websockets` and `python-dotenv`.
+
+## Releasing a new version
+
+Home Assistant offers an add-on update only when `version` in
+`live_voice_gateway/config.yaml` changes. It shows
+`live_voice_gateway/CHANGELOG.md` in the update dialog and on the add-on's
+**Changelog** tab. Do these steps for every release:
+
+1. Raise the version in all three places, so they stay equal:
+   `live_voice_gateway/config.yaml`, `pyproject.toml`, and the `clientInfo`
+   version in `live_voice_gateway/mcp_debug.py`.
+2. Add a section at the top of `live_voice_gateway/CHANGELOG.md`, headed by the
+   new version number exactly as in `config.yaml`, for example `## 0.2.8`.
+   Write for users: what is new, what changed in behavior, and any setting or
+   firmware they need to update. Keep each entry short. Do not list internal
+   refactoring.
+3. Run the tests, commit, and merge to `main`. The Home Assistant add-on store
+   reads `main`.
+
+Changes to the matching device firmware belong in the
+[LiveVoiceFirmware](https://github.com/SandorDrift23/LiveVoiceFirmware)
+repository. Mention a needed firmware update in the gateway changelog entry.

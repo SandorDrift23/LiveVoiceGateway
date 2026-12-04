@@ -1,0 +1,55 @@
+# Changelog
+
+## 0.2.7
+
+- New: timers. Say "Timer auf 5 Minuten". The timer rings on the speaker that
+  set it. Several timers and named timers work, and "wie lange noch" and
+  "Timer abbrechen" are understood.
+- New: alarm clock. Say "Wecker auf 17:32". It rings once, at the next time the
+  clock shows that time, in your Timezone setting. There are no repeating
+  alarms yet.
+- A wake word, the stop word, or the device button stops a ringing timer or
+  alarm. "Timer aus" and "Wecker aus" work too.
+- New settings under Basic settings: **Timers and alarms** (on or off) and
+  **Ring duration** in seconds (default 30).
+- The ring sound is `sounds/timer.wav`, looped with a short pause.
+- Timers and alarms are kept in memory. A restart of the add-on forgets them.
+
+## 0.2.6
+
+- New: the sensor `sensor.live_voice_gateway_status` shows `ready`, `active`,
+  or the reason OpenAI is not answering, such as `credit_exhausted`.
+- When the OpenAI credit is used up, Home Assistant shows a notification, and
+  the device gets a signal. On a Voice PE with the matching firmware, the LED
+  ring turns pink for five seconds.
+
+## 0.2.5
+
+- Uses `gpt-live-1.1`.
+- The default tool lists for Home Assistant and Music Assistant are short, so
+  the backend model is faster and picks the right function. Enter `*` in the
+  allow-list to allow every tool.
+
+## 0.2.4
+
+- Music Assistant: new **Radio mix** switch, off by default. A named station
+  such as Ego FM plays that station instead of a similar-tracks mix.
+
+## 0.2.3
+
+- New: optional Music Assistant playback over MCP.
+
+## 0.2.2
+
+- The configuration page is grouped into sections. Your saved values move into
+  them the first time the add-on starts.
+- The default assistant is the German voice assistant Nabu.
+
+## 0.2.1
+
+- New budget dropdown for the backend model.
+- Better defaults and Home Assistant MCP setup.
+
+## 0.1.0
+
+- First release.
