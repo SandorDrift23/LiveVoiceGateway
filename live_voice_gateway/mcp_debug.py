@@ -14,6 +14,8 @@ import time
 import urllib.error
 import urllib.request
 
+from live_voice_gateway import __version__
+
 logger = logging.getLogger(__name__)
 
 _PLAYER_FIELDS = ("player_id", "player", "queue_id", "target_player")
@@ -188,7 +190,7 @@ def _initialize_body() -> str:
             "params": {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.10"},
+                "clientInfo": {"name": "live-voice-gateway", "version": __version__},
             },
         }
     )

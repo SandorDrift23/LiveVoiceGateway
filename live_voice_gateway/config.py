@@ -76,7 +76,8 @@ HOME_RULES = (
     "device_class empty unless the user names the kind of device. A phrase "
     "such as 'the light in the kitchen' is name light and area kitchen. Never put "
     "the room in the name. If a call fails, retry once with other values "
-    "before you report a problem. Answer with at most four words. "
+    "before you report a problem. After a success, answer with the new state "
+    "only, such as 'light off' or 'cucumber on the list'. "
     "Shopping or to-do list: for 'add milk to the shopping list' or "
     "'shopping list: bread' call HassListAddItem with item milk and name "
     "shopping list. To remove or tick off an item, call HassListCompleteItem. "
@@ -292,7 +293,11 @@ def build_instructions(
         lines.append(settings.smart_home_instructions)
         if home_tools:
             lines.append(
-                "Say a device changed only after the tool result confirms it."
+                "Say a device changed only after the tool result confirms it. "
+                "Then confirm only the new state in two to four words, in the "
+                "user's language, such as 'the light is off' or 'cucumber is on "
+                "the shopping list'. Do not say that you did it, and do not "
+                "repeat the room or device name unless the user needs it."
             )
         else:
             lines.append(

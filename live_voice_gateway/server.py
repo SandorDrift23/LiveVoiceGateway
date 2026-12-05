@@ -7,6 +7,7 @@ import time
 
 import websockets
 
+from live_voice_gateway import __version__
 from live_voice_gateway.config import Settings, backend_prompt, build_instructions
 from live_voice_gateway.ha_status import (
     CREDIT_EXHAUSTED,
@@ -267,15 +268,16 @@ def _report_closed(link: LiveLink) -> None:
         link.status.session_closed()
 
 
-def _log_user_line(link: LiveLink, line: str) -> None:
+def _log_spoken_line(link: LiveLink, line: str) -> None:
     if line and link.settings.log_transcripts:
         logger.info(line)
 
 
 async def _apply(link: LiveLink, effect) -> None:
+    _log_spoken_line(link, effect.assistant_log)
     if _visible_log(link, effect):
         logger.info(effect.log)
-    _log_user_line(link, effect.user_log)
+    _log_spoken_line(link, effect.user_log)
     await _report_effect(link, effect)
     if counts_as_activity(effect):
         link.last_activity = time.monotonic()
@@ -293,7 +295,8 @@ async def _close_link(link: LiveLink) -> None:
     if not _begin_close(link):
         return
     if link.session is not None:
-        _log_user_line(link, link.session.take_user_log())
+        _log_spoken_line(link, link.session.take_assistant_log())
+        _log_spoken_line(link, link.session.take_user_log())
     reader = link.reader
     link.reader = None
     link.session = None
@@ -408,7 +411,8 @@ async def _watch_idle(link: LiveLink) -> None:
             await asyncio.sleep(0.5)
             # Runs on the event loop with no await in between, so it cannot interleave with the reader.
             if link.session is not None:
-                _log_user_line(link, link.session.take_user_log(time.monotonic()))
+                _log_spoken_line(link, link.session.take_assistant_log(time.monotonic()))
+                _log_spoken_line(link, link.session.take_user_log(time.monotonic()))
             if not conversation_is_idle(link, time.monotonic()):
                 continue
             logger.info("Conversation idle — closing Live session")
@@ -744,7 +748,8 @@ async def serve(
 
     async with websockets.serve(handler, settings.host, settings.port, max_size=8_000_000):
         logger.info(
-            "Live Voice Gateway listening on %s:%s (voice %s, backend %s, web search %s, Home Assistant %s, Music Assistant %s)",
+            "Live Voice Gateway %s listening on %s:%s (voice %s, backend %s, web search %s, Home Assistant %s, Music Assistant %s)",
+            __version__,
             settings.host,
             settings.port,
             settings.voice,

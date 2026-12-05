@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.11
+
+- New: the add-on log shows the version when it starts.
+- Changed: your words and the assistant's words are each written as one log
+  line per two seconds at most. A line also ends when another event, such as a
+  web search, is logged.
+- Changed: after a successful device or shopping list action, the assistant
+  gives only the new state, such as "the light is off" or "cucumber is on the
+  shopping list", instead of a full sentence.
+- No firmware update is needed.
+
 ## 0.2.10
 
 - Fixed: the log line for your words was split at every word. A line now stays

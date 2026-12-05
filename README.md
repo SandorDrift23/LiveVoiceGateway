@@ -123,9 +123,10 @@ Home Assistant offers an add-on update only when `version` in
 `live_voice_gateway/CHANGELOG.md` in the update dialog and on the add-on's
 **Changelog** tab. Do these steps for every release:
 
-1. Raise the version in all three places, so they stay equal:
-   `live_voice_gateway/config.yaml`, `pyproject.toml`, and the `clientInfo`
-   version in `live_voice_gateway/mcp_debug.py`.
+1. Raise the version in all four places, so they stay equal:
+   `live_voice_gateway/config.yaml`, `pyproject.toml`,
+   `live_voice_gateway/__init__.py` (`__version__`, which the startup log and
+   the MCP `clientInfo` use).
 2. Add a section at the top of `live_voice_gateway/CHANGELOG.md`, headed by the
    new version number exactly as in `config.yaml`, for example `## 0.2.8`.
    Write for users: what is new, what changed in behavior, and any setting or

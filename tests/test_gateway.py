@@ -300,8 +300,9 @@ class UserLogTests(unittest.TestCase):
             "type": "session.output_transcript.delta",
             "delta": "Okay",
         })
-        self.assertEqual(reply.log, "assistant: Okay")
+        self.assertEqual(reply.assistant_log, "")
         self.assertEqual(reply.user_log, "user: Hello. The weather today")
+        self.assertEqual(self.session.take_assistant_log(), "assistant: Okay")
 
     def test_a_long_turn_is_split_after_two_seconds(self):
         self._fragment("first part")
@@ -333,6 +334,35 @@ class UserLogTests(unittest.TestCase):
         self.clock[0] = 0.6
         self.assertEqual(self.session.handle_server_event(audio).user_log, "")
         self.assertEqual(self.session.take_user_log(), "user: Turn on")
+
+    def _speech(self, text):
+        return self.session.handle_server_event({
+            "type": "session.output_transcript.delta",
+            "delta": text,
+        })
+
+    def test_assistant_words_form_one_line_for_two_seconds(self):
+        self._speech("Moment,")
+        self.clock[0] = 1.0
+        self.assertEqual(self._speech(" let me check").assistant_log, "")
+        self.clock[0] = 2.2
+        split = self._speech(" tomorrow")
+        self.assertEqual(split.assistant_log, "assistant: Moment, let me check")
+        self.assertEqual(self.session.take_assistant_log(), "assistant: tomorrow")
+
+    def test_other_log_line_closes_the_assistant_line_first(self):
+        self._speech("Let me check")
+        effect = self.session.handle_server_event({
+            "type": "response.event",
+            "event": {"type": "response.created"},
+        })
+        self.assertEqual(effect.log, "backend: response.created")
+        self.assertEqual(effect.assistant_log, "assistant: Let me check")
+
+    def test_user_speech_closes_the_assistant_line(self):
+        self._speech("Let me check")
+        effect = self._fragment("Hello")
+        self.assertEqual(effect.assistant_log, "assistant: Let me check")
 
     def test_interruption_closes_the_previous_line_and_is_labelled(self):
         self.session.handle_server_event({
@@ -743,6 +773,7 @@ class IntentClientTests(unittest.TestCase):
         self.assertNotIn("climate__HassClimateSetTemperature", settings.mcp_tool_allowlist)
         self.assertIn("todo__HassListAddItem", settings.mcp_tool_allowlist)
         self.assertIn("HassListAddItem", backend_prompt(settings))
+        self.assertIn("answer with the new state", backend_prompt(settings))
         self.assertIn("players_list_players", settings.ma_tool_allowlist)
         self.assertNotIn("config_set_provider_value", settings.ma_tool_allowlist)
         with patch.dict(
@@ -810,6 +841,8 @@ class InstructionTests(unittest.TestCase):
         self.assertIn("Never claim a light", text)
         connected = build_instructions(settings, home_tools=True)
         self.assertIn("tool result confirms", connected)
+        self.assertIn("only the new state", connected)
+        self.assertNotIn("Do not say that", build_instructions(settings))
         self.assertNotIn("not connected", connected)
         self.assertIn(settings.web_search_instructions, text)
 

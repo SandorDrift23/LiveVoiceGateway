@@ -40,12 +40,44 @@ class LiveEffect:
     end_session: bool = False
     log: str = ""
     user_log: str = ""
+    assistant_log: str = ""
     transcript: bool = False
     tool: bool = False
     activity: bool = False
     error: object = None
     tool_calls: tuple[ToolCall, ...] = ()
     outbound: tuple[dict, ...] = field(default_factory=tuple)
+
+
+class _SpokenLine:
+    """One speaker's words, written as a single log line of at most USER_LOG_SECONDS."""
+
+    def __init__(self) -> None:
+        self._parts: list[str] = []
+        self._label = ""
+        self._since = 0.0
+
+    def add(self, text: str, label: str, now: float, *, flush: bool = False) -> str:
+        """Add words. Return the earlier line that this text closes, or an empty string."""
+        closed = ""
+        if self._parts and (flush or now - self._since >= USER_LOG_SECONDS):
+            closed = self.take()
+        if not self._parts:
+            self._label = label
+            self._since = now
+        self._parts.append(text)
+        return closed
+
+    def take(self, now: float | None = None) -> str:
+        """Return the pending line. With ``now``, only a line older than USER_LOG_SECONDS."""
+        if not self._parts:
+            return ""
+        if now is not None and now - self._since < USER_LOG_SECONDS:
+            return ""
+        text = " ".join("".join(self._parts).split())
+        label = self._label
+        self._parts = []
+        return f"{label}: {text}"
 
 
 class LiveSession:
@@ -73,9 +105,8 @@ class LiveSession:
         self._odd = b""
         self._barge_latched = False
         self._last_user_at = 0.0
-        self._user_parts: list[str] = []
-        self._user_label = "user"
-        self._user_since = 0.0
+        self._user = _SpokenLine()
+        self._assistant = _SpokenLine()
         self._calls: dict[str, str] = {}
         self._sent: set[str] = set()
         self._round_finished = False
@@ -136,6 +167,12 @@ class LiveSession:
         assistant_speaks = kind in _ASSISTANT_TURN and (effect.transcript or effect.phase == "speaking")
         if assistant_speaks or kind == "session.closed":
             effect.user_log = self.take_user_log()
+        # Any other log line, and the user starting to talk, closes the assistant's
+        # line, so the log keeps the order of events.
+        if kind != "session.output_transcript.delta" and (
+            effect.log or kind in ("session.input_transcript.delta", "session.closed")
+        ):
+            effect.assistant_log = self.take_assistant_log()
         return effect
 
     def _dispatch(self, kind: str, event: dict) -> LiveEffect:
@@ -145,10 +182,10 @@ class LiveSession:
             return self._user_transcript(str(event.get("delta") or ""))
         if kind == "session.output_transcript.delta":
             text = str(event.get("delta") or "")
-            return LiveEffect(
-                log=f"assistant: {text}" if text else "",
-                transcript=bool(text),
-            )
+            if not text:
+                return LiveEffect()
+            closed = self._assistant.add(text, "assistant", time.monotonic())
+            return LiveEffect(assistant_log=closed, transcript=True)
         if kind == "session.closed":
             self.playing = False
             return LiveEffect(phase="idle", closed=True)
@@ -165,7 +202,12 @@ class LiveSession:
         """Drop the reply already queued after a device stop or button press."""
         self.playing = False
         self.drop_output = True
-        return LiveEffect(flush=True, phase="listening", user_log=self.take_user_log())
+        return LiveEffect(
+            flush=True,
+            phase="listening",
+            user_log=self.take_user_log(),
+            assistant_log=self.take_assistant_log(),
+        )
 
     def _output_audio(self, delta_b64: str) -> LiveEffect:
         if self.drop_output or not delta_b64:
@@ -214,13 +256,7 @@ class LiveSession:
         flush: bool = False,
     ) -> LiveEffect:
         """Collect user words. An interruption starts a new line, and so does the time limit."""
-        closed = ""
-        if self._user_parts and (flush or now - self._user_since >= USER_LOG_SECONDS):
-            closed = self.take_user_log()
-        if not self._user_parts:
-            self._user_label = label
-            self._user_since = now
-        self._user_parts.append(delta)
+        closed = self._user.add(delta, label, now, flush=flush)
         return LiveEffect(
             flush=flush,
             phase=phase,
@@ -234,15 +270,11 @@ class LiveSession:
         With ``now`` set, only a line older than USER_LOG_SECONDS is returned.
         Without it, the pending line is returned at once.
         """
-        if not self._user_parts:
-            return ""
-        if now is not None and now - self._user_since < USER_LOG_SECONDS:
-            return ""
-        text = " ".join("".join(self._user_parts).split())
-        label = self._user_label
-        self._user_parts = []
-        self._user_label = "user"
-        return f"{label}: {text}"
+        return self._user.take(now)
+
+    def take_assistant_log(self, now: float | None = None) -> str:
+        """Return the pending assistant line, with the same time rule as the user line."""
+        return self._assistant.take(now)
 
     def result_events(self, call_id: str, output: str) -> list[dict]:
         """Return the Live events that publish one local tool result."""
