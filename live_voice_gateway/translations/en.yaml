@@ -196,6 +196,13 @@ configuration:
           Similar-tracks mixes stay off, including when a request says radio.
           Turn on only to allow a mix from a track, album, or artist. A real
           radio station is still played as itself.
+      only_favorite_radio:
+        name: Only favorite radio stations
+        description: >-
+          On by default. "Spiele Radio" and a station name play only stations
+          saved as favorites in Music Assistant. Streams and stations from
+          Apple Music or other providers are never played as radio. Turn off to
+          allow any station that Music Assistant can find.
       ma_mcp_url:
         name: Music Assistant MCP URL
         description: >-

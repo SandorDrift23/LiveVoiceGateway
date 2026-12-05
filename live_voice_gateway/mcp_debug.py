@@ -5,10 +5,12 @@ never sent to OpenAI. Advertised tools are exposed as client-executed
 functions on the Live session.
 """
 
+import difflib
 import json
 import logging
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -18,6 +20,20 @@ _PLAYER_FIELDS = ("player_id", "player", "queue_id", "target_player")
 _RADIO_FLAGS = ("radio", "radio_mode")
 _RADIO_URI_KEYS = ("uri", "media", "media_id", "media_uri")
 _STATION_SCHEMES = {"radiobrowser", "tunein", "siriusxm"}
+FAVORITE_RADIO_TOOL = "play_favorite_radio"
+# Tools the gateway uses itself to read the favorites. With favorites-only on,
+# the model never sees them, so it cannot browse other stations.
+_BROWSE_RADIO_TOOLS = {
+    "metadata_recommendation_items",
+    "library_list_library_radio",
+    "library_get_radio_by_uri",
+}
+_FAVORITE_FLAGS = ("favorite", "favorites", "favorite_only", "only_favorites")
+_FAVORITES_TTL = 600.0
+_PLAYERS_TTL = 30.0
+_STREAM_SCHEMES = {"http", "https", "url"}
+_STATION_FILLER = re.compile(r"\b(?:radio|sender|der|die|das|den)\b")
+_PLAYER_FILLER = re.compile(r"\b(?:der|die|das|dem|den|im|in|auf|am|bei)\b")
 
 
 class HomeAssistantClient:
@@ -170,7 +186,7 @@ def _initialize_body() -> str:
             "params": {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.8"},
+                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.9"},
             },
         }
     )
@@ -416,6 +432,10 @@ class RadioMixDisabled(Exception):
     """Raised when a call asks for a similar-tracks mix while that is off."""
 
 
+class NotFavoriteStation(Exception):
+    """Raised when a call would play a radio stream that is not a favorite."""
+
+
 class MusicAssistantClient(HomeAssistantClient):
     """Music Assistant MCP client that fills an optional default player."""
 
@@ -427,16 +447,40 @@ class MusicAssistantClient(HomeAssistantClient):
         allowlist: tuple[str, ...] = (),
         default_player: str = "",
         allow_radio_mix: bool = False,
+        favorites_only: bool = False,
     ):
         super().__init__(url, token, timeout, allowlist, label="Music Assistant")
         self.default_player = default_player.strip()
         self.allow_radio_mix = allow_radio_mix
+        self.favorites_only = favorites_only
         self._players: dict[str, str] = {}
+        self._players_at = 0.0
         self._resolved_default = self.default_player
+        self._favorites: list[tuple[str, str]] = []
+        self._favorites_at = 0.0
 
     def _after_connect_locked(self) -> None:
-        if self.default_player:
-            self._load_players_locked()
+        self._load_players_locked()
+        if self.favorites_only:
+            self._load_favorites_locked()
+
+    def function_tools(self) -> list[dict]:
+        tools = super().function_tools()
+        if not self.favorites_only:
+            return tools
+        tools = [tool for tool in tools if tool.get("name") not in _BROWSE_RADIO_TOOLS]
+        tools.append(_favorite_radio_tool())
+        return tools
+
+    def call_tool(self, name: str, arguments: str) -> str:
+        if name != FAVORITE_RADIO_TOOL or not self.favorites_only:
+            return super().call_tool(name, arguments)
+        with self._lock:
+            if not self._tools:
+                if not self._connect_locked():
+                    return f"{self.label} is not connected."
+                self._after_connect_locked()
+            return self._play_favorite_locked(arguments)
 
     def _call_locked(self, name: str, arguments: str) -> tuple[int, str]:
         try:
@@ -447,9 +491,117 @@ class MusicAssistantClient(HomeAssistantClient):
                 "Radio mix is disabled. Play the station or item itself "
                 "with radio set to false."
             )
+        except NotFavoriteStation as exc:
+            logger.info("Music Assistant blocked a station that is not a favorite: %s", exc)
+            return 200, (
+                "Only favorite radio stations can be played, so nothing was "
+                f"played. Call {FAVORITE_RADIO_TOOL} with the station name."
+            )
+
+    def _play_favorite_locked(self, arguments: str) -> str:
+        args = _arguments_object(arguments)
+        spoken = str(args.get("name") or "").strip()
+        player = str(args.get("player") or "").strip()
+        stations = self._favorites_locked()
+        if not stations:
+            return (
+                "The favorite radio stations could not be read from Music "
+                "Assistant. Tell the user and do not play anything else."
+            )
+        names = ", ".join(dict.fromkeys(name for name, _ in stations))
+        if not _station_key(spoken):
+            return f"Favorite stations: {names}. Ask the user which one."
+        match = _match_station(spoken, stations)
+        if match is None:
+            match = _match_station(spoken, self._favorites_locked(refresh=True))
+        if match is None:
+            return (
+                f"{spoken} is not a favorite radio station, so nothing was "
+                f"played. Favorites: {names}."
+            )
+        station, uri = match
+        tool = _find_tool(self._tools, "play_media")
+        if not tool:
+            return "Music Assistant has no play function."
+        schema = self._schema_properties(tool)
+        payload: dict = {"uri": uri}
+        for flag in _RADIO_FLAGS:
+            if flag in schema:
+                payload[flag] = False
+        if player:
+            targets = [key for key in _PLAYER_FIELDS if key in schema]
+            payload[targets[0] if targets else "queue_id"] = player
+        logger.info("Music Assistant favorite station %s: %s", station, uri)
+        status, output = self._call_locked(tool, json.dumps(payload))
+        if status != 200 or output.startswith(f"{self.label} error"):
+            return output
+        if output.startswith(("Only favorite", "Radio mix")):
+            return output
+        return f"Playing {station}."
+
+    def _favorites_locked(self, *, refresh: bool = False) -> list[tuple[str, str]]:
+        stale = time.monotonic() - self._favorites_at > _FAVORITES_TTL
+        if refresh or stale or not self._favorites:
+            self._load_favorites_locked()
+        return self._favorites
+
+    def _load_favorites_locked(self) -> None:
+        self._favorites_at = time.monotonic()
+        last = ""
+        for tool, arguments in self._favorite_sources():
+            status, output = self._send_locked(tool, arguments)
+            last = output
+            if status != 200 or output.startswith(f"{self.label} error"):
+                continue
+            found = _radio_stations(output)
+            if found:
+                self._favorites = found
+                logger.info(
+                    "Music Assistant favorite radio stations via %s: %s",
+                    tool,
+                    ", ".join(name for name, _ in found),
+                )
+                return
+        logger.warning(
+            "Music Assistant favorite radio stations could not be read: %s",
+            " ".join(last.split())[:300] or "no source tool",
+        )
+
+    def _favorite_sources(self) -> list[tuple[str, dict]]:
+        sources: list[tuple[str, dict]] = []
+        recommend = _find_tool(self._tools, "metadata_recommendation_items")
+        if recommend:
+            for provider in ("recommendations", "library"):
+                sources.append(
+                    (recommend, {"provider": provider, "item_id": "favorite_radio"})
+                )
+        listing = _find_tool(self._tools, "library_list_library_radio")
+        if listing:
+            props = self._schema_properties(listing)
+            arguments: dict = {key: True for key in _FAVORITE_FLAGS if key in props}
+            if "limit" in props:
+                arguments["limit"] = 500
+            sources.append((listing, arguments))
+        return sources
+
+    def _guard_favorites(self, name: str, payload: dict) -> None:
+        if not self.favorites_only or "play_media" not in name.lower():
+            return
+        if _is_mix_uri(payload):
+            return
+        uris = _radio_uris(payload)
+        radio_type = str(payload.get("media_type") or "").strip().casefold() == "radio"
+        targets = [uri for uri in uris if _is_radio_like(uri)]
+        if not targets and not radio_type:
+            return
+        allowed = {uri.strip() for _, uri in self._favorites_locked()}
+        targets = targets or uris
+        if not targets or any(uri.strip() not in allowed for uri in targets):
+            raise NotFavoriteStation(", ".join(targets) or "radio")
 
     def _prepare_payload(self, name: str, payload: dict) -> dict:
         prepared = dict(payload)
+        self._guard_favorites(name, prepared)
         schema = self._schema_properties(name)
         if _targets_player(name, schema):
             return self._apply_radio_policy(name, self._fill_player(prepared, schema))
@@ -500,21 +652,37 @@ class MusicAssistantClient(HomeAssistantClient):
         return filled
 
     def _player_id(self, spoken: str) -> str:
-        return self._players.get(spoken.strip().casefold(), spoken.strip())
+        text = spoken.strip()
+        found = _closest_player(text, self._players)
+        if found is None and self._refresh_players():
+            found = _closest_player(text, self._players)
+        return found or text
+
+    def _refresh_players(self) -> bool:
+        """Re-read the player list once in a while, for a player added after start."""
+        if time.monotonic() - self._players_at < _PLAYERS_TTL:
+            return False
+        if not _player_list_tool(self._tools, set()):
+            return False
+        before = dict(self._players)
+        self._players_at = time.monotonic()
+        self._load_players_locked()
+        return self._players != before
 
     def _load_players_locked(self) -> None:
-        tool = _player_list_tool(self._tools, self.allowlist)
+        # The gateway reads the list itself, so the allow-list does not apply.
+        tool = _player_list_tool(self._tools, set())
         if not tool:
-            logger.info(
-                "Music Assistant default player %s (no player list tool)",
-                self.default_player,
-            )
+            logger.info("Music Assistant has no player list tool; names are passed as spoken")
             return
         status, output = self._call_locked(tool, "{}")
         if status != 200:
             logger.warning("Music Assistant player list failed: %s", output)
             return
         self._players = _player_index(output)
+        self._players_at = time.monotonic()
+        if not self.default_player:
+            return
         resolved = self._player_id(self.default_player)
         self._resolved_default = resolved
         if resolved == self.default_player and self.default_player.casefold() not in self._players:
@@ -570,6 +738,144 @@ class ToolRouter:
             return f"Tool {name} is not available."
         client, original = route
         return client.call_tool(original, arguments)
+
+
+def _favorite_radio_tool() -> dict:
+    return {
+        "type": "function",
+        "name": FAVORITE_RADIO_TOOL,
+        "description": (
+            "Play a radio station that is saved as a favorite in Music "
+            "Assistant. Pass the station name as spoken, without the word "
+            "radio. Leave name empty to list the favorite stations. Set player "
+            "only when the user names a speaker or room, otherwise leave it "
+            "empty. Only favorites can be played."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Station name, or empty to list."},
+                "player": {"type": "string", "description": "Speaker or room, or empty."},
+            },
+            "required": ["name", "player"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _find_tool(tools: list[dict], suffix: str) -> str:
+    """Name of the first advertised tool that is, or ends with, ``suffix``."""
+    for tool in tools:
+        name = str(tool.get("name") or "")
+        if name == suffix or name.endswith(suffix):
+            return name
+    return ""
+
+
+def _station_key(text: str) -> str:
+    """Compare station names without case, spaces, punctuation, or the word radio."""
+    spoken = _STATION_FILLER.sub(" ", text.casefold())
+    return re.sub(r"[^0-9a-zäöüß]+", "", spoken)
+
+
+def _match_station(
+    spoken: str, stations: list[tuple[str, str]]
+) -> tuple[str, str] | None:
+    key = _station_key(spoken)
+    if not key:
+        return None
+    keyed = [(_station_key(name), name, uri) for name, uri in stations]
+    keyed = [item for item in keyed if item[0]]
+    for station_key, name, uri in keyed:
+        if station_key == key:
+            return name, uri
+    contained = [
+        item
+        for item in keyed
+        if min(len(item[0]), len(key)) >= 3 and (key in item[0] or item[0] in key)
+    ]
+    if contained:
+        best = min(contained, key=lambda item: abs(len(item[0]) - len(key)))
+        return best[1], best[2]
+    close = difflib.get_close_matches(key, [item[0] for item in keyed], n=1, cutoff=0.78)
+    if close:
+        for station_key, name, uri in keyed:
+            if station_key == close[0]:
+                return name, uri
+    return None
+
+
+def _radio_stations(text: str) -> list[tuple[str, str]]:
+    """Station names and uris found in a Music Assistant JSON result."""
+    found: dict[str, str] = {}
+    _collect_stations(_decode_json(text), found)
+    return [(name, uri) for uri, name in found.items()]
+
+
+def _collect_stations(value, found: dict[str, str]) -> None:
+    if isinstance(value, dict):
+        uri = value.get("uri")
+        name = next(
+            (
+                str(value[key]).strip()
+                for key in ("name", "display_name")
+                if isinstance(value.get(key), str) and str(value.get(key)).strip()
+            ),
+            "",
+        )
+        if isinstance(uri, str) and name and _is_radio_item(uri, value):
+            found.setdefault(uri.strip(), name)
+        for child in value.values():
+            _collect_stations(child, found)
+        return
+    if isinstance(value, list):
+        for child in value:
+            _collect_stations(child, found)
+
+
+def _is_radio_item(uri: str, item: dict) -> bool:
+    if str(item.get("media_type") or "").strip().casefold() == "radio":
+        return True
+    lowered = uri.strip().casefold()
+    return "://radio/" in lowered or lowered.startswith("radio://")
+
+
+def _is_radio_like(uri: str) -> bool:
+    """True for a station, a stream, or anything that is not a track, album, or playlist."""
+    lowered = uri.strip().casefold()
+    scheme = lowered.split("://", 1)[0]
+    if scheme in _STATION_SCHEMES or scheme in _STREAM_SCHEMES or "radio" in scheme:
+        return True
+    return any(part in lowered for part in ("://radio/", "://station/", "/radio/"))
+
+
+def _closest_player(spoken: str, players: dict[str, str]) -> str | None:
+    """Player id for a spoken name, tolerant of case, small words, and partial names."""
+    key = spoken.strip().casefold()
+    if not key:
+        return None
+    if key in players:
+        return players[key]
+    plain = _plain_player(key)
+    if not plain:
+        return None
+    plains = {_plain_player(name): name for name in players if _plain_player(name)}
+    if plain in plains:
+        return players[plains[plain]]
+    contained = [
+        name
+        for text, name in plains.items()
+        if min(len(text), len(plain)) >= 4 and (plain in text or text in plain)
+    ]
+    if len(contained) == 1:
+        return players[contained[0]]
+    close = difflib.get_close_matches(plain, list(plains), n=1, cutoff=0.8)
+    return players[plains[close[0]]] if close else None
+
+
+def _plain_player(text: str) -> str:
+    spoken = _PLAYER_FILLER.sub(" ", text.casefold())
+    return re.sub(r"[^0-9a-zäöüß]+", "", spoken)
 
 
 def _accepts_radio_flag(name: str) -> bool:

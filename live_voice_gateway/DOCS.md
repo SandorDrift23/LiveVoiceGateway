@@ -54,7 +54,11 @@ a confirmation prompt. Enable **Music Assistant control** and paste the token.
 **Default media player** is optional; set a player name such as `Wohnzimmer`
 when requests that name no player should use one. Leave **Radio mix** off.
 A request such as Ego FM then plays that station, and a similar-tracks mix
-stays disabled. Leave **Music Assistant MCP**
+stays disabled. **Only favorite radio stations** is on by default. "Spiele
+Radio Fip" or "Fip auf Google Speaker" then plays only a station that is saved
+as a favorite in Music Assistant. A stream, or a station from Apple Music or
+another provider, is never played as radio, and "Spiele Radio" alone asks which
+favorite station you want. Turn the switch off to allow any station. Leave **Music Assistant MCP**
 URL** empty to use `http://127.0.0.1:8095/mcp/v1`.
 
 Changing the voice takes effect when a new GPT-Live conversation starts.

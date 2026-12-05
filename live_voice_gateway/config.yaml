@@ -1,5 +1,5 @@
 name: Live Voice Gateway
-version: "0.2.8"
+version: "0.2.9"
 slug: live_voice_gateway
 description: Full-duplex GPT-Live voice gateway for Home Assistant Voice PE
 url: https://github.com/SandorDrift23/LiveVoiceGateway
@@ -76,6 +76,7 @@ options:
   music_assistant:
     enable_music_assistant: false
     enable_radio_mix: false
+    only_favorite_radio: true
     default_media_player: ""
 
 schema:
@@ -119,6 +120,7 @@ schema:
   music_assistant:
     enable_music_assistant: bool
     enable_radio_mix: bool
+    only_favorite_radio: bool?
     ma_mcp_url: str?
     ma_access_token: password?
     default_media_player: str?

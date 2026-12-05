@@ -49,6 +49,7 @@ def main() -> None:
                 settings.ma_tool_allowlist,
                 settings.default_media_player,
                 allow_radio_mix=settings.enable_radio_mix,
+                favorites_only=settings.only_favorite_radio,
             )
             music.connect()
             clients.append(music)

@@ -1,6 +1,8 @@
 import asyncio
 import base64
+import json
 import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +30,8 @@ from live_voice_gateway.mcp_debug import (
     MusicAssistantClient,
     RadioMixDisabled,
     ToolRouter,
+    _closest_player,
+    _match_station,
     _player_index,
     _result_text,
     _tool_names,
@@ -471,6 +475,162 @@ class McpDebugTests(unittest.TestCase):
         music.call_tool = record
         self.assertEqual(router.call_tool("music_assistant__HassTurnOn", "{}"), "ok")
         self.assertEqual(music.called, ("HassTurnOn", "{}"))
+
+
+class FavoriteRadioTests(unittest.TestCase):
+    FAVORITES = json.dumps([
+        {"uri": "library://radio/1", "name": "Fip", "media_type": "radio"},
+        {"uri": "library://radio/2", "name": "Radio Fip", "media_type": "radio"},
+        {"uri": "library://radio/3", "name": "Ego FM", "media_type": "radio"},
+    ])
+
+    def _client(self, favorites_only=True):
+        client = MusicAssistantClient(
+            "http://ma/mcp/v1",
+            "token",
+            5,
+            default_player="Wohnzimmer",
+            favorites_only=favorites_only,
+        )
+        client._tools = [
+            {
+                "name": "playback_play_media",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"queue_id": {}, "uri": {}, "radio": {}},
+                },
+            },
+            {
+                "name": "metadata_recommendation_items",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"provider": {}, "item_id": {}},
+                },
+            },
+            {"name": "players_list_players", "inputSchema": {"type": "object"}},
+        ]
+        client._resolved_default = "id-wohnzimmer"
+        client._players = {"wohnzimmer": "id-wohnzimmer", "google speaker": "id-google"}
+        client._players_at = time.monotonic()
+        client.sent = []
+
+        def send(name, payload):
+            client.sent.append((name, payload))
+            if name == "metadata_recommendation_items":
+                return 200, self.FAVORITES
+            return 200, "The tool finished without a message."
+
+        client._send_locked = send
+        return client
+
+    def _plays(self, client):
+        return [call for call in client.sent if call[0] == "playback_play_media"]
+
+    def test_favorite_station_plays_on_the_named_player(self):
+        client = self._client()
+        output = client.call_tool(
+            "play_favorite_radio", json.dumps({"name": "Radio Fip", "player": "Google Speaker"})
+        )
+        self.assertEqual(output, "Playing Fip.")
+        _, payload = self._plays(client)[0]
+        self.assertEqual(payload["uri"], "library://radio/1")
+        self.assertEqual(payload["queue_id"], "id-google")
+        self.assertFalse(payload["radio"])
+
+    def test_default_player_is_used_when_none_is_named(self):
+        client = self._client()
+        client.call_tool("play_favorite_radio", json.dumps({"name": "ego fm", "player": ""}))
+        self.assertEqual(self._plays(client)[0][1]["queue_id"], "id-wohnzimmer")
+
+    def test_empty_name_lists_the_favorites_and_plays_nothing(self):
+        client = self._client()
+        output = client.call_tool("play_favorite_radio", json.dumps({"name": "", "player": ""}))
+        self.assertIn("Favorite stations: Fip, Radio Fip, Ego FM", output)
+        self.assertEqual(self._plays(client), [])
+
+    def test_station_that_is_not_a_favorite_is_not_played(self):
+        client = self._client()
+        output = client.call_tool(
+            "play_favorite_radio", json.dumps({"name": "Radio Paradise", "player": ""})
+        )
+        self.assertIn("not a favorite", output)
+        self.assertEqual(self._plays(client), [])
+
+    def test_streams_and_provider_stations_are_blocked(self):
+        client = self._client()
+        for uri in (
+            "apple_music://radio/xyz",
+            "favorite_radio://radio/fip",
+            "https://example.com/live.mp3",
+            "tunein://radio/s123",
+            "library://radio/99",
+        ):
+            output = client.call_tool(
+                "playback_play_media", json.dumps({"queue_id": "", "uri": uri, "radio": False})
+            )
+            self.assertIn("Only favorite radio stations", output, uri)
+        self.assertEqual(self._plays(client), [])
+
+    def test_tracks_and_favorite_uris_still_play(self):
+        client = self._client()
+        client.call_tool(
+            "playback_play_media",
+            json.dumps({"queue_id": "", "uri": "apple_music://track/1", "radio": False}),
+        )
+        client.call_tool(
+            "playback_play_media",
+            json.dumps({"queue_id": "", "uri": "library://radio/3", "radio": False}),
+        )
+        self.assertEqual(len(self._plays(client)), 2)
+
+    def test_the_switch_off_keeps_every_station_and_the_browse_tools(self):
+        client = self._client(favorites_only=False)
+        names = [tool["name"] for tool in client.function_tools()]
+        self.assertIn("metadata_recommendation_items", names)
+        self.assertNotIn("play_favorite_radio", names)
+        client.call_tool(
+            "playback_play_media",
+            json.dumps({"queue_id": "", "uri": "tunein://radio/s123", "radio": False}),
+        )
+        self.assertEqual(len(self._plays(client)), 1)
+
+    def test_switch_on_hides_browsing_and_offers_the_favorite_tool(self):
+        names = [tool["name"] for tool in self._client().function_tools()]
+        self.assertIn("play_favorite_radio", names)
+        self.assertNotIn("metadata_recommendation_items", names)
+        self.assertIn("playback_play_media", names)
+
+    def test_station_and_player_names_match_loosely(self):
+        stations = [("Fip", "u1"), ("Ego FM", "u2"), ("egoPURE", "u3")]
+        self.assertEqual(_match_station("Radio Fip", stations), ("Fip", "u1"))
+        self.assertEqual(_match_station("ego f m", stations), ("Ego FM", "u2"))
+        self.assertEqual(_match_station("ego pure", stations), ("egoPURE", "u3"))
+        self.assertIsNone(_match_station("Jazz", stations))
+        players = {"wohnzimmer": "w", "google speaker küche": "g"}
+        self.assertEqual(_closest_player("im Wohnzimmer", players), "w")
+        self.assertEqual(_closest_player("Google Speaker", players), "g")
+        self.assertIsNone(_closest_player("Balkon", players))
+
+    def test_default_setting_and_prompts_follow_the_switch(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test"}, clear=True):
+            settings = Settings.from_env()
+        self.assertTrue(settings.only_favorite_radio)
+        on = backend_prompt(Settings(openai_api_key="test", enable_music_assistant=True))
+        self.assertIn("play_favorite_radio", on)
+        self.assertIn("Only stations saved as favorites", on)
+        off = backend_prompt(
+            Settings(
+                openai_api_key="test",
+                enable_music_assistant=True,
+                only_favorite_radio=False,
+            )
+        )
+        self.assertIn("metadata_recommendation_items", off)
+        self.assertNotIn("play_favorite_radio", off)
+        with patch.dict(
+            os.environ, {"OPENAI_API_KEY": "test", "ONLY_FAVORITE_RADIO": "false"}, clear=True
+        ):
+            self.assertFalse(Settings.from_env().only_favorite_radio)
 
 
 class IntentClientTests(unittest.TestCase):

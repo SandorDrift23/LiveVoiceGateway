@@ -106,6 +106,7 @@ DEFAULT_MA_TOOLS = (
     "volume_volume_up",
     "volume_volume_down",
     "metadata_recommendation_items",
+    "library_list_library_radio",
     "library_search_tracks",
     "library_search_albums",
     "library_search_artists",
@@ -172,6 +173,7 @@ class Settings:
     default_media_player: str = ""
     ma_tool_allowlist: tuple[str, ...] = ()
     enable_radio_mix: bool = False
+    only_favorite_radio: bool = True
     log_transcripts: bool = True
     log_tool_calls: bool = True
     enable_timers: bool = True
@@ -245,6 +247,7 @@ class Settings:
             default_media_player=_text("DEFAULT_MEDIA_PLAYER"),
             ma_tool_allowlist=_allowlist("MA_TOOL_ALLOWLIST", DEFAULT_MA_TOOLS),
             enable_radio_mix=_bool("ENABLE_RADIO_MIX", False),
+            only_favorite_radio=_bool("ONLY_FAVORITE_RADIO", True),
             log_transcripts=_bool("LOG_TRANSCRIPTS", True),
             log_tool_calls=_bool("LOG_TOOL_CALLS", True),
             enable_timers=_bool("ENABLE_TIMERS", True),
@@ -320,6 +323,17 @@ def build_instructions(
                 "Music Assistant is not connected. If asked to play music, say "
                 "that you cannot do that yet."
             )
+        if music_tools:
+            lines.append(
+                "When the user names a speaker or room for music, such as "
+                "'auf Google Speaker', include that name in the request you "
+                "hand over."
+            )
+            if settings.only_favorite_radio:
+                lines.append(
+                    "Radio means a favorite station only. 'Spiele Radio' with no "
+                    "station name goes to the backend, which lists the favorites."
+                )
     if timer_tools:
         lines.append(TIMER_VOICE_RULES)
     if settings.enable_web_search and settings.web_search_instructions:
@@ -359,12 +373,7 @@ def backend_prompt(settings: Settings) -> str:
             "If the user names a player or room, pass that name unchanged and "
             "do not substitute the default. Do not translate titles, artists, "
             "or playlists. Return a short confirmation without ids or JSON. "
-            "A named station such as Ego FM or egoPURE is a radio station, "
-            "not a song. Resolve it with metadata_recommendation_items using "
-            "provider recommendations and item_id favorite_radio. Match the "
-            "spoken name while ignoring spaces and case, then play that uri "
-            "with playback_play_media. Never invent a spotify or apple music "
-            "uri for a station."
+            f"{_station_rules(settings)}"
         )
         if settings.enable_radio_mix:
             lines.append(
@@ -380,6 +389,30 @@ def backend_prompt(settings: Settings) -> str:
                 "is turned off and play the named item itself."
             )
     return " ".join(lines)
+
+
+def _station_rules(settings: Settings) -> str:
+    if settings.only_favorite_radio:
+        return (
+            "Radio rule. Only stations saved as favorites in Music Assistant "
+            "may be played, never a stream or a station from Apple Music or "
+            "another provider. For a station name, with or without the word "
+            "Radio, such as Fip or Radio Fip, call play_favorite_radio with "
+            "name set to the station, and set player only when the user names "
+            "one. For 'spiele Radio' with no name, call play_favorite_radio "
+            "with an empty name, then ask which of the listed stations. If it "
+            "says the station is not a favorite, tell the user that and stop. "
+            "Never search tracks or albums for a station, never build a uri "
+            "yourself, and never call playback_play_media for a station."
+        )
+    return (
+        "A named station such as Ego FM or egoPURE is a radio station, "
+        "not a song. Resolve it with metadata_recommendation_items using "
+        "provider recommendations and item_id favorite_radio. Match the "
+        "spoken name while ignoring spaces and case, then play that uri "
+        "with playback_play_media. Never invent a spotify or apple music "
+        "uri for a station."
+    )
 
 
 def _text(name: str) -> str:

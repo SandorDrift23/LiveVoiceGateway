@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.9
+
+- New: **Only favorite radio stations** under Music Assistant, on by default.
+  "Spiele Radio Fip" or "Fip auf Google Speaker" plays only a station that is
+  saved as a favorite in Music Assistant, with or without the word "Radio" in
+  the name. A stream, or a station from Apple Music or another provider, is
+  never played as radio. "Spiele Radio" alone asks which favorite station you
+  want. Turn the switch off to allow any station again.
+- Fixed: a station was not found and an Apple Music track with a similar name
+  played instead. A station that is not a favorite is now reported as such.
+- Fixed: "auf Google Speaker" played on the default player. The speaker name
+  is passed on and matched loosely, so a part of the name or a small word such
+  as "im" is enough.
+- Note: a Home Assistant tool allow-list that you set yourself replaces the
+  built-in list. If it names only the shopping list tools, lights and blinds
+  stop working. Leave the field empty to use the built-in list, which includes
+  the shopping list.
+
 ## 0.2.8
 
 - New: shopping and to-do lists. Say "Setz Milch auf die Einkaufsliste" or
