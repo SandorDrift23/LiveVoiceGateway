@@ -1,18 +1,28 @@
 # Changelog
 
+## 0.2.10
+
+- Fixed: the log line for your words was split at every word. A line now stays
+  open until the assistant speaks, or for two seconds at most, so one line
+  holds a whole sentence.
+- Changed: the documentation and examples use generic English names, such as
+  "Jazz FM" and "the kitchen speaker". Spoken German still works, for example
+  "im Wohnzimmer" and "Radio Fip".
+- No firmware update is needed.
+
 ## 0.2.9
 
 - New: **Only favorite radio stations** under Music Assistant, on by default.
-  "Spiele Radio Fip" or "Fip auf Google Speaker" plays only a station that is
-  saved as a favorite in Music Assistant, with or without the word "Radio" in
-  the name. A stream, or a station from Apple Music or another provider, is
-  never played as radio. "Spiele Radio" alone asks which favorite station you
+  "Play Jazz FM" or "Jazz FM on the kitchen speaker" plays only a station that
+  is saved as a favorite in Music Assistant, with or without the word "Radio"
+  in the name. A stream, or a station from Apple Music or another provider, is
+  never played as radio. "Play radio" alone asks which favorite station you
   want. Turn the switch off to allow any station again.
 - Fixed: a station was not found and an Apple Music track with a similar name
   played instead. A station that is not a favorite is now reported as such.
-- Fixed: "auf Google Speaker" played on the default player. The speaker name
-  is passed on and matched loosely, so a part of the name or a small word such
-  as "im" is enough.
+- Fixed: "on the kitchen speaker" played on the default player. The speaker
+  name is passed on and matched loosely, so a part of the name or a small word
+  such as "the" is enough.
 - Note: a Home Assistant tool allow-list that you set yourself replaces the
   built-in list. If it names only the shopping list tools, lights and blinds
   stop working. Leave the field empty to use the built-in list, which includes
@@ -20,14 +30,14 @@
 
 ## 0.2.8
 
-- New: shopping and to-do lists. Say "Setz Milch auf die Einkaufsliste" or
-  "Einkaufsliste: Brot". You can also ask what is on the list, or tick an item
+- New: shopping and to-do lists. Say "Add milk to the shopping list" or
+  "Shopping list: bread". You can also ask what is on the list, or tick an item
   off. The list must be exposed to Assist in Home Assistant. If you set the
   tool allow-list yourself, include `todo__HassListAddItem`,
   `todo__HassListCompleteItem` and `todo__get_items`.
 - Lights and covers respond faster. If Home Assistant does not find a name at
-  first, the gateway tries again itself, for example "Licht in der Küche" is
-  looked up as the light "Licht" in the area "Küche".
+  first, the gateway tries again itself, for example "the light in the kitchen"
+  is looked up as the light "light" in the area "kitchen".
 - Dimming sets only the brightness. A light is no longer given a guessed color
   or color temperature.
 - Log: your words are written as one line per reply, or every two seconds at
@@ -36,14 +46,14 @@
 
 ## 0.2.7
 
-- New: timers. Say "Timer auf 5 Minuten". The timer rings on the speaker that
-  set it. Several timers and named timers work, and "wie lange noch" and
-  "Timer abbrechen" are understood.
-- New: alarm clock. Say "Wecker auf 17:32". It rings once, at the next time the
+- New: timers. Say "Set a timer for 5 minutes". The timer rings on the speaker
+  that set it. Several timers and named timers work, and "how much time is
+  left" and "cancel the timer" are understood.
+- New: alarm clock. Say "Set an alarm for 17:32". It rings once, at the next time the
   clock shows that time, in your Timezone setting. There are no repeating
   alarms yet.
 - A wake word, the stop word, or the device button stops a ringing timer or
-  alarm. "Timer aus" and "Wecker aus" work too.
+  alarm. "Timer off" and "alarm off" work too.
 - New settings under Basic settings: **Timers and alarms** (on or off) and
   **Ring duration** in seconds (default 30).
 - The ring sound is `sounds/timer.wav`, looped with a short pause.
@@ -67,7 +77,7 @@
 ## 0.2.4
 
 - Music Assistant: new **Radio mix** switch, off by default. A named station
-  such as Ego FM plays that station instead of a similar-tracks mix.
+  such as Jazz FM plays that station instead of a similar-tracks mix.
 
 ## 0.2.3
 

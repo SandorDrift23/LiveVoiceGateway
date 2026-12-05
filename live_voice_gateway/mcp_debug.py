@@ -32,8 +32,10 @@ _FAVORITE_FLAGS = ("favorite", "favorites", "favorite_only", "only_favorites")
 _FAVORITES_TTL = 600.0
 _PLAYERS_TTL = 30.0
 _STREAM_SCHEMES = {"http", "https", "url"}
-_STATION_FILLER = re.compile(r"\b(?:radio|sender|der|die|das|den)\b")
-_PLAYER_FILLER = re.compile(r"\b(?:der|die|das|dem|den|im|in|auf|am|bei)\b")
+_STATION_FILLER = re.compile(r"\b(?:radio|station|sender|the|der|die|das|den)\b")
+_PLAYER_FILLER = re.compile(
+    r"\b(?:the|on|at|in|der|die|das|dem|den|im|auf|am|bei)\b"
+)
 
 
 class HomeAssistantClient:
@@ -186,7 +188,7 @@ def _initialize_body() -> str:
             "params": {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.9"},
+                "clientInfo": {"name": "live-voice-gateway", "version": "0.2.10"},
             },
         }
     )
@@ -295,9 +297,11 @@ _COVER_CLASSES = {
     "awning", "blind", "curtain", "damper", "door", "garage", "gate", "shade",
     "shutter", "window",
 }
-_ARTICLE = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen)\s+", re.IGNORECASE)
+_ARTICLE = re.compile(
+    r"^(?:the|an?|der|die|das|den|dem|des|ein|eine|einen)\s+", re.IGNORECASE
+)
 _IN_ROOM = re.compile(
-    r"^(?P<name>.+?)\s+(?:in\s+der|in\s+dem|in\s+den|im)\s+(?P<area>.+)$",
+    r"^(?P<name>.+?)\s+(?:in\s+the|in\s+der|in\s+dem|in\s+den|im)\s+(?P<area>.+)$",
     re.IGNORECASE,
 )
 _MAX_RETRIES = 4
@@ -371,7 +375,7 @@ class HomeAssistantIntentClient(HomeAssistantClient):
         spoken = str(loose.get("name") or "")
         words = spoken.split()
         if not loose.get("area") and len(words) > 1:
-            # "Rolladen Kinderzimmer" can be name plus room, or room plus name.
+            # "Blind Bedroom" can be name plus room, or room plus name.
             yield name, {**loose, "name": " ".join(words[:-1]), "area": words[-1]}
             yield name, {**loose, "name": words[-1], "area": " ".join(words[:-1])}
         if short == "HassLightSet" and loose.get("brightness") in (None, 100):

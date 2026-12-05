@@ -51,13 +51,13 @@ Music Assistant is a separate MCP server. Enable the FastMCP Server plugin,
 create a token in its connect wizard, and turn on playback control for that
 token. Leave destructive confirmation off, because this gateway cannot answer
 a confirmation prompt. Enable **Music Assistant control** and paste the token.
-**Default media player** is optional; set a player name such as `Wohnzimmer`
+**Default media player** is optional; set a player name such as `Living Room`
 when requests that name no player should use one. Leave **Radio mix** off.
-A request such as Ego FM then plays that station, and a similar-tracks mix
-stays disabled. **Only favorite radio stations** is on by default. "Spiele
-Radio Fip" or "Fip auf Google Speaker" then plays only a station that is saved
-as a favorite in Music Assistant. A stream, or a station from Apple Music or
-another provider, is never played as radio, and "Spiele Radio" alone asks which
+A request such as Jazz FM then plays that station, and a similar-tracks mix
+stays disabled. **Only favorite radio stations** is on by default. "Play
+Jazz FM" or "Jazz FM on the kitchen speaker" then plays only a station that is
+saved as a favorite in Music Assistant. A stream, or a station from Apple Music
+or another provider, is never played as radio, and "Play radio" alone asks which
 favorite station you want. Turn the switch off to allow any station. Leave **Music Assistant MCP**
 URL** empty to use `http://127.0.0.1:8095/mcp/v1`.
 
@@ -65,11 +65,11 @@ Changing the voice takes effect when a new GPT-Live conversation starts.
 
 ## Timers and alarms
 
-Say, for example, "Timer auf 5 Minuten" or "Wecker auf 17:32". The gateway
+Say, for example, "Set a timer for 5 minutes" or "Set an alarm for 17:32". The gateway
 counts down and rings on the speaker that set it. Each device has its own
-timers and alarms, keyed by its network address. A named timer ("Pizza-Timer,
-10 Minuten"), several at once, "wie lange noch", and "Timer abbrechen" or
-"Wecker aus" work the same way.
+timers and alarms, keyed by its network address. A named timer ("pizza timer,
+10 minutes"), several at once, "how much time is left", and "cancel the timer"
+or "alarm off" work the same way.
 
 - **Alarm clock:** An alarm rings once, at the next time the clock shows that
   time: today if it is still ahead, otherwise tomorrow. It uses the
@@ -78,7 +78,7 @@ timers and alarms, keyed by its network address. A named timer ("Pizza-Timer,
 - **Ring duration:** **Ring duration** sets, in seconds, how long a finished
   timer or alarm rings at most (default 30). It then stops by itself.
 - **Stop:** A wake word, the stop word, or the device button silences a ringing
-  timer or alarm at once. "Timer stopp", "Timer aus", or "Wecker aus" after the
+  timer or alarm at once. "Stop timer", "timer off", or "alarm off" after the
   wake word also works, and the same words cancel one that has not rung yet.
 - **Sound:** `live_voice_gateway/sounds/timer.wav`, a 16-bit PCM WAV file of any
   rate, mono or stereo. It is looped with a one-second pause. To change it,

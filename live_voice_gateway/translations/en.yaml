@@ -192,14 +192,14 @@ configuration:
       enable_radio_mix:
         name: Radio mix
         description: >-
-          Off by default. A named station such as Ego FM plays that station.
+          Off by default. A named station such as Jazz FM plays that station.
           Similar-tracks mixes stay off, including when a request says radio.
           Turn on only to allow a mix from a track, album, or artist. A real
           radio station is still played as itself.
       only_favorite_radio:
         name: Only favorite radio stations
         description: >-
-          On by default. "Spiele Radio" and a station name play only stations
+          On by default. "Play radio" and a station name play only stations
           saved as favorites in Music Assistant. Streams and stations from
           Apple Music or other providers are never played as radio. Turn off to
           allow any station that Music Assistant can find.
@@ -217,7 +217,7 @@ configuration:
       default_media_player:
         name: Default media player
         description: >-
-          Optional Music Assistant player name, such as Wohnzimmer. Used when
+          Optional Music Assistant player name, such as Living Room. Used when
           a request names no player. Leave empty to ask which player.
       ma_tool_allowlist:
         name: Music Assistant tool allow-list

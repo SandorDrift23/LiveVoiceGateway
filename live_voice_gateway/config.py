@@ -31,13 +31,13 @@ DEFAULT_WEB_SEARCH = (
 DEFAULT_BACKEND = (
     "For a device request, call the one control function that performs the "
     "action, in the same step. Do not call GetLiveContext or any lookup first, "
-    "except for a relative change such as heller or dunkler. "
-    "Drop German articles (der, die, das, den, dem, des, ein, eine, einen) and "
+    "except for a relative change such as brighter or darker. "
+    "Drop articles (for example the, a, der, die, das) and "
     "the verb. Do not translate the remaining name. Set area only when the "
-    "user names a room, such as 'im Schlafzimmer', and pass that room "
+    "user names a room, such as 'in the bedroom', and pass that room "
     "unchanged. Never set area or the device name from the home city, "
     "timezone, or weather location. If the user describes a kind of device at "
-    "a spot, such as 'die Lampe am Sofa', pass the spot as the device name and "
+    "a spot, such as 'the lamp by the sofa', pass the spot as the device name and "
     "the kind as the domain. If several devices match, return that list and "
     "do not guess. Use web search only for current external facts such as "
     "weather, news, opening hours, and prices. Never use web search for a "
@@ -45,22 +45,22 @@ DEFAULT_BACKEND = (
 )
 TIMER_VOICE_RULES = (
     "Hand a request to set, check, or cancel a timer or an alarm clock "
-    "(Wecker) to the backend right away, in the user's words. Timer stopp, "
-    "Timer aus, Wecker aus, and abbrechen are cancel requests. Say a timer or "
+    "to the backend right away, in the user's words. Stop timer, timer off, "
+    "alarm off, and cancel are cancel requests, in any language. Say a timer or "
     "alarm is set or cancelled only after the tool result confirms it, and "
     "say the time the result names."
 )
 TIMER_BACKEND_RULES = (
-    "Timer and alarm rules. For any timer or Wecker request call set_timer, "
-    "set_alarm, cancel_timer, or timer_status in the same step, and never a "
-    "Home Assistant function. A length such as 5 Minuten is set_timer: give "
-    "hours, minutes, and seconds, using only what the user said. A clock time "
-    "such as Wecker auf 17:32 is set_alarm: give a 24-hour hour and minute. "
-    "Use an afternoon or evening hour only when the user says so, otherwise "
-    "use the hour as said. Give a name only if the user gave one. Timer stopp, "
-    "Timer aus, Wecker aus, and abbrechen are cancel_timer: pass kind timer "
-    "or alarm when the user says Timer or Wecker, and a name only when the "
-    "user names it. Return a short confirmation."
+    "Timer and alarm rules. For any timer or alarm clock request call "
+    "set_timer, set_alarm, cancel_timer, or timer_status in the same step, "
+    "and never a Home Assistant function. A length such as 5 minutes is "
+    "set_timer: give hours, minutes, and seconds, using only what the user "
+    "said. A clock time such as 17:32 is set_alarm: give a 24-hour hour and "
+    "minute. Use an afternoon or evening hour only when the user says so, "
+    "otherwise use the hour as said. Give a name only if the user gave one. "
+    "Stop timer, timer off, alarm off, and cancel are cancel_timer: pass kind "
+    "timer or alarm when the user says timer or alarm, and a name only when "
+    "the user names it. Return a short confirmation."
 )
 DEFAULT_BACKEND_MODEL = "gpt-5.4-nano"
 # Always appended to the backend prompt, so an older saved add-on option cannot
@@ -69,17 +69,17 @@ HOME_RULES = (
     "Device rules. Make one control call and do not ask the user first. "
     "On or off: HassTurnOn or HassTurnOff, never HassLightSet. Dimming to a "
     "percent: HassLightSet with brightness only. Never set color or "
-    "temperature. For heller or dunkler, call GetLiveContext once for that "
+    "temperature. For brighter or darker, call GetLiveContext once for that "
     "light, then HassLightSet with the current brightness plus or minus 20. "
-    "A blind, shutter, or window: auf is HassTurnOn, zu is HassTurnOff, and "
-    "a percent is HassSetPosition with position. Leave domain and "
+    "A blind, shutter, or window: open is HassTurnOn, close is HassTurnOff, "
+    "and a percent is HassSetPosition with position. Leave domain and "
     "device_class empty unless the user names the kind of device. A phrase "
-    "such as 'Licht in der Küche' is name Licht and area Küche. Never put "
+    "such as 'the light in the kitchen' is name light and area kitchen. Never put "
     "the room in the name. If a call fails, retry once with other values "
     "before you report a problem. Answer with at most four words. "
-    "Shopping or to-do list: for 'setz Milch auf die Einkaufsliste' or "
-    "'Einkaufsliste: Brot' call HassListAddItem with item Milch and name "
-    "Einkaufsliste. To remove or tick off an item, call HassListCompleteItem. "
+    "Shopping or to-do list: for 'add milk to the shopping list' or "
+    "'shopping list: bread' call HassListAddItem with item milk and name "
+    "shopping list. To remove or tick off an item, call HassListCompleteItem. "
     "To read a list, call get_items. Never use a light or switch tool for a list."
 )
 # Used when the allow-list option is empty. A short tool list keeps the backend
@@ -326,12 +326,12 @@ def build_instructions(
         if music_tools:
             lines.append(
                 "When the user names a speaker or room for music, such as "
-                "'auf Google Speaker', include that name in the request you "
+                "'on the kitchen speaker', include that name in the request you "
                 "hand over."
             )
             if settings.only_favorite_radio:
                 lines.append(
-                    "Radio means a favorite station only. 'Spiele Radio' with no "
+                    "Radio means a favorite station only. 'Play radio' with no "
                     "station name goes to the backend, which lists the favorites."
                 )
     if timer_tools:
@@ -397,16 +397,16 @@ def _station_rules(settings: Settings) -> str:
             "Radio rule. Only stations saved as favorites in Music Assistant "
             "may be played, never a stream or a station from Apple Music or "
             "another provider. For a station name, with or without the word "
-            "Radio, such as Fip or Radio Fip, call play_favorite_radio with "
+            "Radio, such as Jazz FM or Radio Jazz FM, call play_favorite_radio with "
             "name set to the station, and set player only when the user names "
-            "one. For 'spiele Radio' with no name, call play_favorite_radio "
+            "one. For 'play radio' with no name, call play_favorite_radio "
             "with an empty name, then ask which of the listed stations. If it "
             "says the station is not a favorite, tell the user that and stop. "
             "Never search tracks or albums for a station, never build a uri "
             "yourself, and never call playback_play_media for a station."
         )
     return (
-        "A named station such as Ego FM or egoPURE is a radio station, "
+        "A named station such as Jazz FM or Rock FM is a radio station, "
         "not a song. Resolve it with metadata_recommendation_items using "
         "provider recommendations and item_id favorite_radio. Match the "
         "spoken name while ignoring spaces and case, then play that uri "

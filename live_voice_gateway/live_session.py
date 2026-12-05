@@ -132,7 +132,9 @@ class LiveSession:
         kind = str(event.get("type") or "")
         effect = self._dispatch(kind, event)
         # The assistant starting to speak, or the session ending, closes the user's line.
-        if kind in _ASSISTANT_TURN or kind == "session.closed":
+        # Audio that arrives while the user is still talking does not count.
+        assistant_speaks = kind in _ASSISTANT_TURN and (effect.transcript or effect.phase == "speaking")
+        if assistant_speaks or kind == "session.closed":
             effect.user_log = self.take_user_log()
         return effect
 

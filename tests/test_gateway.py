@@ -294,41 +294,55 @@ class UserLogTests(unittest.TestCase):
         })
 
     def test_fragments_form_one_line_until_the_reply_starts(self):
-        for text in ("Läuse", ". Der", " Brillenblick"):
+        for text in ("Hello", ". The", " weather today"):
             self.assertEqual(self._fragment(text).user_log, "")
         reply = self.session.handle_server_event({
             "type": "session.output_transcript.delta",
             "delta": "Okay",
         })
         self.assertEqual(reply.log, "assistant: Okay")
-        self.assertEqual(reply.user_log, "user: Läuse. Der Brillenblick")
+        self.assertEqual(reply.user_log, "user: Hello. The weather today")
 
     def test_a_long_turn_is_split_after_two_seconds(self):
-        self._fragment("erster Teil")
+        self._fragment("first part")
         self.clock[0] = 1.5
-        self.assertEqual(self._fragment(" weiter").user_log, "")
+        self.assertEqual(self._fragment(" and more").user_log, "")
         self.clock[0] = 2.2
-        split = self._fragment(" neu")
-        self.assertEqual(split.user_log, "user: erster Teil weiter")
-        self.assertEqual(self.session.take_user_log(), "user: neu")
+        split = self._fragment(" new")
+        self.assertEqual(split.user_log, "user: first part and more")
+        self.assertEqual(self.session.take_user_log(), "user: new")
 
     def test_pending_line_waits_for_its_time_window(self):
-        self._fragment("Licht")
+        self._fragment("Light")
         self.clock[0] = 1.0
         self.assertEqual(self.session.take_user_log(self.clock[0]), "")
         self.clock[0] = 2.1
-        self.assertEqual(self.session.take_user_log(self.clock[0]), "user: Licht")
+        self.assertEqual(self.session.take_user_log(self.clock[0]), "user: Light")
         self.assertEqual(self.session.take_user_log(), "")
+
+    def test_audio_while_the_user_speaks_does_not_split_the_line(self):
+        audio = {
+            "type": "session.output_audio.delta",
+            "delta": base64.b64encode(_pcm(10)).decode("ascii"),
+        }
+        self._fragment("Turn")
+        self.clock[0] = 0.2
+        self.assertEqual(self.session.handle_server_event(audio).user_log, "")
+        self.clock[0] = 0.4
+        self.assertEqual(self._fragment(" on").user_log, "")
+        self.clock[0] = 0.6
+        self.assertEqual(self.session.handle_server_event(audio).user_log, "")
+        self.assertEqual(self.session.take_user_log(), "user: Turn on")
 
     def test_interruption_closes_the_previous_line_and_is_labelled(self):
         self.session.handle_server_event({
             "type": "session.output_audio.delta",
             "delta": base64.b64encode(_pcm(10)).decode("ascii"),
         })
-        interrupted = self._fragment("Stopp")
+        interrupted = self._fragment("Stop")
         self.assertTrue(interrupted.flush)
         self.assertEqual(interrupted.user_log, "")
-        self.assertEqual(self.session.take_user_log(), "user interrupted: Stopp")
+        self.assertEqual(self.session.take_user_log(), "user interrupted: Stop")
 
 
 class McpDebugTests(unittest.TestCase):
@@ -357,10 +371,10 @@ class McpDebugTests(unittest.TestCase):
 
     def test_default_player_is_used_only_when_the_request_names_none(self):
         client = MusicAssistantClient(
-            "http://ma/mcp/v1", "token", 5, default_player="Wohnzimmer"
+            "http://ma/mcp/v1", "token", 5, default_player="Living Room"
         )
-        client._resolved_default = "id-wohnzimmer"
-        client._players = {"wohnzimmer": "id-wohnzimmer", "küche": "id-kueche"}
+        client._resolved_default = "id-living-room"
+        client._players = {"living room": "id-living-room", "kitchen": "id-kitchen"}
         client._tools = [
             {
                 "name": "playback_play",
@@ -376,28 +390,28 @@ class McpDebugTests(unittest.TestCase):
         ]
         self.assertEqual(
             client._prepare_payload("playback_play", {"query": "jazz"})["player_id"],
-            "id-wohnzimmer",
+            "id-living-room",
         )
         self.assertEqual(
-            client._prepare_payload("playback_play", {"player_id": "Küche"})["player_id"],
-            "id-kueche",
+            client._prepare_payload("playback_play", {"player_id": "Kitchen"})["player_id"],
+            "id-kitchen",
         )
         self.assertEqual(
-            client._prepare_payload("playback_play", {"player_id": "Balkon"})["player_id"],
-            "Balkon",
+            client._prepare_payload("playback_play", {"player_id": "Balcony"})["player_id"],
+            "Balcony",
         )
         self.assertNotIn("player_id", client._prepare_payload("library_search", {"query": "jazz"}))
 
     def test_nested_music_call_receives_the_default_player(self):
-        client = MusicAssistantClient("http://ma/mcp/v1", "token", 5, default_player="Wohnzimmer")
-        client._resolved_default = "id-wohnzimmer"
+        client = MusicAssistantClient("http://ma/mcp/v1", "token", 5, default_player="Living Room")
+        client._resolved_default = "id-living-room"
         client._tools = [
             {"name": "call_tool", "inputSchema": {"type": "object", "properties": {"name": {}, "arguments": {}}}}
         ]
         payload = client._prepare_payload(
             "call_tool", {"name": "playback_play", "arguments": {"query": "jazz"}}
         )
-        self.assertEqual(payload["arguments"]["player_id"], "id-wohnzimmer")
+        self.assertEqual(payload["arguments"]["player_id"], "id-living-room")
 
     def test_radio_mix_stays_off_for_a_station_and_a_track(self):
         client = MusicAssistantClient("http://ma/mcp/v1", "token", 5)
@@ -452,10 +466,10 @@ class McpDebugTests(unittest.TestCase):
 
     def test_player_list_maps_names_to_ids(self):
         found = _player_index(
-            '[{"name":"Wohnzimmer","player_id":"id-wohnzimmer"},'
+            '[{"name":"Living Room","player_id":"id-living-room"},'
             '{"name":"Album","id":"album-1"}]'
         )
-        self.assertEqual(found["wohnzimmer"], "id-wohnzimmer")
+        self.assertEqual(found["living room"], "id-living-room")
         self.assertNotIn("album", found)
 
     def test_router_keeps_each_tool_on_its_client(self):
@@ -479,9 +493,9 @@ class McpDebugTests(unittest.TestCase):
 
 class FavoriteRadioTests(unittest.TestCase):
     FAVORITES = json.dumps([
-        {"uri": "library://radio/1", "name": "Fip", "media_type": "radio"},
-        {"uri": "library://radio/2", "name": "Radio Fip", "media_type": "radio"},
-        {"uri": "library://radio/3", "name": "Ego FM", "media_type": "radio"},
+        {"uri": "library://radio/1", "name": "Jazz FM", "media_type": "radio"},
+        {"uri": "library://radio/2", "name": "Radio Jazz FM", "media_type": "radio"},
+        {"uri": "library://radio/3", "name": "Rock FM", "media_type": "radio"},
     ])
 
     def _client(self, favorites_only=True):
@@ -489,7 +503,7 @@ class FavoriteRadioTests(unittest.TestCase):
             "http://ma/mcp/v1",
             "token",
             5,
-            default_player="Wohnzimmer",
+            default_player="Living Room",
             favorites_only=favorites_only,
         )
         client._tools = [
@@ -509,8 +523,8 @@ class FavoriteRadioTests(unittest.TestCase):
             },
             {"name": "players_list_players", "inputSchema": {"type": "object"}},
         ]
-        client._resolved_default = "id-wohnzimmer"
-        client._players = {"wohnzimmer": "id-wohnzimmer", "google speaker": "id-google"}
+        client._resolved_default = "id-living-room"
+        client._players = {"living room": "id-living-room", "kitchen speaker": "id-kitchen"}
         client._players_at = time.monotonic()
         client.sent = []
 
@@ -529,23 +543,23 @@ class FavoriteRadioTests(unittest.TestCase):
     def test_favorite_station_plays_on_the_named_player(self):
         client = self._client()
         output = client.call_tool(
-            "play_favorite_radio", json.dumps({"name": "Radio Fip", "player": "Google Speaker"})
+            "play_favorite_radio", json.dumps({"name": "Radio Jazz FM", "player": "Kitchen Speaker"})
         )
-        self.assertEqual(output, "Playing Fip.")
+        self.assertEqual(output, "Playing Jazz FM.")
         _, payload = self._plays(client)[0]
         self.assertEqual(payload["uri"], "library://radio/1")
-        self.assertEqual(payload["queue_id"], "id-google")
+        self.assertEqual(payload["queue_id"], "id-kitchen")
         self.assertFalse(payload["radio"])
 
     def test_default_player_is_used_when_none_is_named(self):
         client = self._client()
-        client.call_tool("play_favorite_radio", json.dumps({"name": "ego fm", "player": ""}))
-        self.assertEqual(self._plays(client)[0][1]["queue_id"], "id-wohnzimmer")
+        client.call_tool("play_favorite_radio", json.dumps({"name": "rock fm", "player": ""}))
+        self.assertEqual(self._plays(client)[0][1]["queue_id"], "id-living-room")
 
     def test_empty_name_lists_the_favorites_and_plays_nothing(self):
         client = self._client()
         output = client.call_tool("play_favorite_radio", json.dumps({"name": "", "player": ""}))
-        self.assertIn("Favorite stations: Fip, Radio Fip, Ego FM", output)
+        self.assertIn("Favorite stations: Jazz FM, Radio Jazz FM, Rock FM", output)
         self.assertEqual(self._plays(client), [])
 
     def test_station_that_is_not_a_favorite_is_not_played(self):
@@ -560,7 +574,7 @@ class FavoriteRadioTests(unittest.TestCase):
         client = self._client()
         for uri in (
             "apple_music://radio/xyz",
-            "favorite_radio://radio/fip",
+            "favorite_radio://radio/jazz",
             "https://example.com/live.mp3",
             "tunein://radio/s123",
             "library://radio/99",
@@ -601,15 +615,16 @@ class FavoriteRadioTests(unittest.TestCase):
         self.assertIn("playback_play_media", names)
 
     def test_station_and_player_names_match_loosely(self):
-        stations = [("Fip", "u1"), ("Ego FM", "u2"), ("egoPURE", "u3")]
-        self.assertEqual(_match_station("Radio Fip", stations), ("Fip", "u1"))
-        self.assertEqual(_match_station("ego f m", stations), ("Ego FM", "u2"))
-        self.assertEqual(_match_station("ego pure", stations), ("egoPURE", "u3"))
-        self.assertIsNone(_match_station("Jazz", stations))
-        players = {"wohnzimmer": "w", "google speaker küche": "g"}
-        self.assertEqual(_closest_player("im Wohnzimmer", players), "w")
-        self.assertEqual(_closest_player("Google Speaker", players), "g")
-        self.assertIsNone(_closest_player("Balkon", players))
+        stations = [("Jazz FM", "u1"), ("Rock FM", "u2"), ("RockPURE", "u3")]
+        self.assertEqual(_match_station("Radio Jazz FM", stations), ("Jazz FM", "u1"))
+        self.assertEqual(_match_station("rock f m", stations), ("Rock FM", "u2"))
+        self.assertEqual(_match_station("rock pure", stations), ("RockPURE", "u3"))
+        self.assertIsNone(_match_station("Classical", stations))
+        players = {"living room": "w", "kitchen speaker": "g"}
+        self.assertEqual(_closest_player("in the living room", players), "w")
+        self.assertEqual(_closest_player("im Living Room", players), "w")
+        self.assertEqual(_closest_player("Kitchen Speaker", players), "g")
+        self.assertIsNone(_closest_player("Balcony", players))
 
     def test_default_setting_and_prompts_follow_the_switch(self):
         with patch.dict(os.environ, {"OPENAI_API_KEY": "test"}, clear=True):
@@ -650,17 +665,21 @@ class IntentClientTests(unittest.TestCase):
         client = HomeAssistantIntentClient("http://ha/api/mcp", "token", 5)
         payload = client._prepare_payload(
             "intent__HassTurnOn",
-            {"name": "das Licht in der Küche", "area": "", "floor": "",
+            {"name": "the light in the kitchen", "area": "", "floor": "",
              "domain": ["light"], "device_class": ["switch"]},
         )
-        self.assertEqual(payload, {"name": "Licht", "area": "Küche", "domain": ["light"]})
+        self.assertEqual(payload, {"name": "light", "area": "kitchen", "domain": ["light"]})
+        german = client._prepare_payload(
+            "intent__HassTurnOn", {"name": "die Lampe im Flur", "area": ""}
+        )
+        self.assertEqual(german, {"name": "Lampe", "area": "Flur"})
         light = client._prepare_payload(
             "light__HassLightSet",
-            {"name": "Licht", "color": "white", "temperature": 2700, "brightness": 50},
+            {"name": "Light", "color": "white", "temperature": 2700, "brightness": 50},
         )
-        self.assertEqual(light, {"name": "Licht", "brightness": 50})
+        self.assertEqual(light, {"name": "Light", "brightness": 50})
         cover = client._prepare_payload(
-            "intent__HassTurnOn", {"name": "Fenster", "device_class": ["window"]}
+            "intent__HassTurnOn", {"name": "Window", "device_class": ["window"]}
         )
         self.assertEqual(cover["device_class"], ["window"])
 
@@ -668,30 +687,30 @@ class IntentClientTests(unittest.TestCase):
         miss = "Home Assistant error: Error calling tool: No entities matched"
         hit = (
             '{"response_type": "action_done", "data": {"success": '
-            '[{"name": "Esstisch", "type": "entity"}], "failed": []}}'
+            '[{"name": "Dining Table", "type": "entity"}], "failed": []}}'
         )
         client = self._client([miss, hit])
         status, output = client._call_locked(
-            "intent__HassTurnOn", '{"name": "Esstisch", "domain": ["switch"]}'
+            "intent__HassTurnOn", '{"name": "Dining Table", "domain": ["switch"]}'
         )
-        self.assertEqual(output, "Done: Esstisch.")
-        self.assertEqual(client.sent[1], ("intent__HassTurnOn", {"name": "Esstisch"}))
+        self.assertEqual(output, "Done: Dining Table.")
+        self.assertEqual(client.sent[1], ("intent__HassTurnOn", {"name": "Dining Table"}))
 
     def test_failed_entity_is_not_reported_as_success(self):
         mixed = (
             '{"response_type": "action_done", "data": {"success": '
-            '[{"name": "Küche", "type": "area"}], "failed": '
-            '[{"name": "Licht", "type": "entity"}]}}'
+            '[{"name": "Kitchen", "type": "area"}], "failed": '
+            '[{"name": "Light", "type": "entity"}]}}'
         )
         hit = (
             '{"response_type": "action_done", "data": {"success": '
-            '[{"name": "Licht", "type": "entity"}], "failed": []}}'
+            '[{"name": "Light", "type": "entity"}], "failed": []}}'
         )
         client = self._client([mixed, hit])
         _, output = client._call_locked(
-            "light__HassLightSet", '{"name": "Licht", "area": "Küche", "brightness": 100}'
+            "light__HassLightSet", '{"name": "Light", "area": "Kitchen", "brightness": 100}'
         )
-        self.assertEqual(output, "Done: Licht.")
+        self.assertEqual(output, "Done: Light.")
         self.assertEqual(client.sent[1][0], "intent__HassTurnOn")
 
     def test_name_with_room_word_is_split_on_retry(self):
@@ -699,22 +718,22 @@ class IntentClientTests(unittest.TestCase):
         miss_again = "Home Assistant error: No entities matched"
         hit = (
             '{"response_type": "action_done", "data": {"success": '
-            '[{"name": "Rolladen", "type": "entity"}], "failed": []}}'
+            '[{"name": "Blind", "type": "entity"}], "failed": []}}'
         )
         client = self._client([miss, miss_again, hit])
         _, output = client._call_locked(
-            "intent__HassSetPosition", '{"name": "Rolladen Kinderzimmer", "position": 50}'
+            "intent__HassSetPosition", '{"name": "Blind Bedroom", "position": 50}'
         )
-        self.assertEqual(output, "Done: Rolladen.")
+        self.assertEqual(output, "Done: Blind.")
         self.assertEqual(
             client.sent[1][1],
-            {"name": "Rolladen", "area": "Kinderzimmer", "position": 50},
+            {"name": "Blind", "area": "Bedroom", "position": 50},
         )
 
     def test_total_failure_tells_the_model_nothing_changed(self):
         miss = "Home Assistant error: No entities matched"
         client = self._client([miss] * 8)
-        _, output = client._call_locked("intent__HassTurnOn", '{"name": "Nix"}')
+        _, output = client._call_locked("intent__HassTurnOn", '{"name": "Unknown"}')
         self.assertTrue(output.startswith("Failed, nothing changed"))
 
     def test_default_allowlists_are_minimal_and_star_allows_all(self):
@@ -811,7 +830,7 @@ class InstructionTests(unittest.TestCase):
         self.assertIn("Do not call GetLiveContext", text)
         self.assertIn("Set area only when the user names a room", text)
         self.assertIn("Never set area or the device name from the home city", text)
-        self.assertIn("die Lampe am Sofa", text)
+        self.assertIn("the lamp by the sofa", text)
 
     def test_music_assistant_uses_localhost_and_its_own_token(self):
         with patch.dict(
@@ -822,7 +841,7 @@ class InstructionTests(unittest.TestCase):
                 "SUPERVISOR_TOKEN": "supervisor-test-token",
                 "ENABLE_MUSIC_ASSISTANT": "true",
                 "MA_ACCESS_TOKEN": "music-token",
-                "DEFAULT_MEDIA_PLAYER": "Wohnzimmer",
+                "DEFAULT_MEDIA_PLAYER": "Living Room",
                 "MA_MCP_URL": "http://127.0.0.1:8095/mcp/v1/",
             },
             clear=True,
@@ -831,15 +850,15 @@ class InstructionTests(unittest.TestCase):
         self.assertEqual(settings.ma_mcp_url, "http://127.0.0.1:8095/mcp/v1")
         self.assertEqual(settings.ma_access_token, "music-token")
         self.assertEqual(settings.ha_access_token, "supervisor-test-token")
-        self.assertEqual(settings.default_media_player, "Wohnzimmer")
+        self.assertEqual(settings.default_media_player, "Living Room")
         self.assertFalse(settings.enable_radio_mix)
         prompt = backend_prompt(settings)
-        self.assertIn("default player (Wohnzimmer)", prompt)
+        self.assertIn("default player (Living Room)", prompt)
         self.assertIn("favorite_radio", prompt)
         self.assertIn("Radio mix is disabled", prompt)
         self.assertIn("call one Music Assistant function", prompt)
         voice = build_instructions(settings, music_tools=True)
-        self.assertIn("The default player is Wohnzimmer", voice)
+        self.assertIn("The default player is Living Room", voice)
         self.assertIn("Do not ask the user to say the word radio first", voice)
         mixed = backend_prompt(
             Settings(openai_api_key="test", enable_music_assistant=True, enable_radio_mix=True)
@@ -914,17 +933,17 @@ class ParkedSessionTests(unittest.TestCase):
     def test_reconnect_claims_the_same_session(self):
         link = LiveSession(voice="marin", instructions="Be brief.")
         parked = type("Link", (), {"session": link, "parked_at": 10.0})()
-        _parked["192.168.178.52"] = parked
-        claimed = take_parked("192.168.178.52", now=12.0)
+        _parked["192.0.2.52"] = parked
+        claimed = take_parked("192.0.2.52", now=12.0)
         self.assertIs(claimed, parked)
         self.assertIsNone(claimed.parked_at)
-        self.assertIsNone(take_parked("192.168.178.52", now=12.0))
+        self.assertIsNone(take_parked("192.0.2.52", now=12.0))
 
     def test_claim_refuses_a_session_past_the_window(self):
         parked = type("Link", (), {"session": object(), "parked_at": 10.0})()
-        _parked["192.168.178.52"] = parked
-        self.assertIsNone(take_parked("192.168.178.52", now=10.0 + PARK_SECONDS + 0.1))
-        self.assertIn("192.168.178.52", _parked)
+        _parked["192.0.2.52"] = parked
+        self.assertIsNone(take_parked("192.0.2.52", now=10.0 + PARK_SECONDS + 0.1))
+        self.assertIn("192.0.2.52", _parked)
 
 
 class _InlineExecutor:

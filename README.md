@@ -53,7 +53,7 @@ with Home Assistant control and the intended entities exposed.
 Music playback uses the Music Assistant FastMCP Server plugin, not the Home
 Assistant MCP endpoint. Enable **Music Assistant control**, set the token from
 the plugin's connect wizard, and optionally set **Default media player** to a
-player name. **Radio mix** stays off, so a named station such as Ego FM
+player name. **Radio mix** stays off, so a named station such as Jazz FM
 plays that station. **Only favorite radio stations** is on by default, so radio
 plays only stations saved as favorites in Music Assistant. An empty URL uses `http://127.0.0.1:8095/mcp/v1`. In the plugin,
 enable playback control for that token and leave destructive confirmation off.

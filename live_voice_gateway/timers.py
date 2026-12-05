@@ -281,8 +281,8 @@ class TimerManager:
             "type": "string",
             "enum": list(KINDS),
             "description": (
-                "timer when the user says Timer, alarm when the user says "
-                "Wecker. Leave empty when the user says neither."
+                "timer when the user says timer, alarm when the user says "
+                "alarm. Leave empty when the user says neither."
             ),
         }
         return [
@@ -313,10 +313,10 @@ class TimerManager:
                 "type": "function",
                 "name": "set_alarm",
                 "description": (
-                    "Set an alarm clock (Wecker) for a clock time on the "
+                    "Set an alarm clock for a clock time on the "
                     "device the user is talking to. It rings once at the next "
                     "time the clock shows that time, today or tomorrow. Give "
-                    "the time on a 24-hour clock. 'Wecker auf 17:32' is hour "
+                    "the time on a 24-hour clock. 'Alarm for 17:32' is hour "
                     "17, minute 32."
                 ),
                 "parameters": {
@@ -337,8 +337,8 @@ class TimerManager:
                 "name": "cancel_timer",
                 "description": (
                     "Cancel a timer or an alarm on this device, or silence one "
-                    "that is ringing. Use it for Timer stopp, Timer aus, Wecker "
-                    "aus, or abbrechen. Pass a name only when the user names it."
+                    "that is ringing. Use it for stop timer, timer off, alarm "
+                    "off, or cancel. Pass a name only when the user names it."
                 ),
                 "parameters": {
                     "type": "object",
