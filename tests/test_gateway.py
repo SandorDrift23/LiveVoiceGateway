@@ -270,6 +270,63 @@ class LiveSessionTests(unittest.TestCase):
         self.assertTrue(resumed.audio)
 
 
+class UserLogTests(unittest.TestCase):
+    """User words are logged as one line per reply, or every two seconds."""
+
+    def setUp(self):
+        self.session = LiveSession(voice="juni", instructions="Be brief.")
+        self.clock = [0.0]
+        patcher = patch(
+            "live_voice_gateway.live_session.time.monotonic",
+            side_effect=lambda: self.clock[0],
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _fragment(self, text):
+        return self.session.handle_server_event({
+            "type": "session.input_transcript.delta",
+            "delta": text,
+        })
+
+    def test_fragments_form_one_line_until_the_reply_starts(self):
+        for text in ("Läuse", ". Der", " Brillenblick"):
+            self.assertEqual(self._fragment(text).user_log, "")
+        reply = self.session.handle_server_event({
+            "type": "session.output_transcript.delta",
+            "delta": "Okay",
+        })
+        self.assertEqual(reply.log, "assistant: Okay")
+        self.assertEqual(reply.user_log, "user: Läuse. Der Brillenblick")
+
+    def test_a_long_turn_is_split_after_two_seconds(self):
+        self._fragment("erster Teil")
+        self.clock[0] = 1.5
+        self.assertEqual(self._fragment(" weiter").user_log, "")
+        self.clock[0] = 2.2
+        split = self._fragment(" neu")
+        self.assertEqual(split.user_log, "user: erster Teil weiter")
+        self.assertEqual(self.session.take_user_log(), "user: neu")
+
+    def test_pending_line_waits_for_its_time_window(self):
+        self._fragment("Licht")
+        self.clock[0] = 1.0
+        self.assertEqual(self.session.take_user_log(self.clock[0]), "")
+        self.clock[0] = 2.1
+        self.assertEqual(self.session.take_user_log(self.clock[0]), "user: Licht")
+        self.assertEqual(self.session.take_user_log(), "")
+
+    def test_interruption_closes_the_previous_line_and_is_labelled(self):
+        self.session.handle_server_event({
+            "type": "session.output_audio.delta",
+            "delta": base64.b64encode(_pcm(10)).decode("ascii"),
+        })
+        interrupted = self._fragment("Stopp")
+        self.assertTrue(interrupted.flush)
+        self.assertEqual(interrupted.user_log, "")
+        self.assertEqual(self.session.take_user_log(), "user interrupted: Stopp")
+
+
 class McpDebugTests(unittest.TestCase):
     def test_allowlist_limits_the_functions_sent_to_live(self):
         client = HomeAssistantClient("http://ha/api/mcp", "token", 5, ("intent__HassTurnOn",))
@@ -505,6 +562,8 @@ class IntentClientTests(unittest.TestCase):
             settings = Settings.from_env()
         self.assertIn("intent__HassSetPosition", settings.mcp_tool_allowlist)
         self.assertNotIn("climate__HassClimateSetTemperature", settings.mcp_tool_allowlist)
+        self.assertIn("todo__HassListAddItem", settings.mcp_tool_allowlist)
+        self.assertIn("HassListAddItem", backend_prompt(settings))
         self.assertIn("players_list_players", settings.ma_tool_allowlist)
         self.assertNotIn("config_set_provider_value", settings.ma_tool_allowlist)
         with patch.dict(

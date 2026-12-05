@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.8
+
+- New: shopping and to-do lists. Say "Setz Milch auf die Einkaufsliste" or
+  "Einkaufsliste: Brot". You can also ask what is on the list, or tick an item
+  off. The list must be exposed to Assist in Home Assistant. If you set the
+  tool allow-list yourself, include `todo__HassListAddItem`,
+  `todo__HassListCompleteItem` and `todo__get_items`.
+- Lights and covers respond faster. If Home Assistant does not find a name at
+  first, the gateway tries again itself, for example "Licht in der Küche" is
+  looked up as the light "Licht" in the area "Küche".
+- Dimming sets only the brightness. A light is no longer given a guessed color
+  or color temperature.
+- Log: your words are written as one line per reply, or every two seconds at
+  most, instead of one line per fragment.
+- No firmware update is needed.
+
 ## 0.2.7
 
 - New: timers. Say "Timer auf 5 Minuten". The timer rings on the speaker that

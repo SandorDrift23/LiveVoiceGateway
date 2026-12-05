@@ -76,7 +76,11 @@ HOME_RULES = (
     "device_class empty unless the user names the kind of device. A phrase "
     "such as 'Licht in der Küche' is name Licht and area Küche. Never put "
     "the room in the name. If a call fails, retry once with other values "
-    "before you report a problem. Answer with at most four words."
+    "before you report a problem. Answer with at most four words. "
+    "Shopping or to-do list: for 'setz Milch auf die Einkaufsliste' or "
+    "'Einkaufsliste: Brot' call HassListAddItem with item Milch and name "
+    "Einkaufsliste. To remove or tick off an item, call HassListCompleteItem. "
+    "To read a list, call get_items. Never use a light or switch tool for a list."
 )
 # Used when the allow-list option is empty. A short tool list keeps the backend
 # model fast and stops it from picking the wrong function. "*" allows all.
@@ -86,6 +90,9 @@ DEFAULT_HA_TOOLS = (
     "intent__HassSetPosition",
     "light__HassLightSet",
     "homeassistant__GetLiveContext",
+    "todo__HassListAddItem",
+    "todo__HassListCompleteItem",
+    "todo__get_items",
 )
 DEFAULT_MA_TOOLS = (
     "players_list_players",

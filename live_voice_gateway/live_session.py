@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 
 LIVE_MODEL = "gpt-live-1.1"
 LIVE_RATE = 24000
+# The user's words are logged as one line at most this long, then the next line starts.
+USER_LOG_SECONDS = 2.0
+_ASSISTANT_TURN = ("session.output_audio.delta", "session.output_transcript.delta")
 
 FULL_DUPLEX_SUFFIX = (
     " You are in a full-duplex live voice session. The user can speak while "
@@ -36,6 +39,7 @@ class LiveEffect:
     closed: bool = False
     end_session: bool = False
     log: str = ""
+    user_log: str = ""
     transcript: bool = False
     tool: bool = False
     activity: bool = False
@@ -69,6 +73,9 @@ class LiveSession:
         self._odd = b""
         self._barge_latched = False
         self._last_user_at = 0.0
+        self._user_parts: list[str] = []
+        self._user_label = "user"
+        self._user_since = 0.0
         self._calls: dict[str, str] = {}
         self._sent: set[str] = set()
         self._round_finished = False
@@ -123,6 +130,13 @@ class LiveSession:
 
     def handle_server_event(self, event: dict) -> LiveEffect:
         kind = str(event.get("type") or "")
+        effect = self._dispatch(kind, event)
+        # The assistant starting to speak, or the session ending, closes the user's line.
+        if kind in _ASSISTANT_TURN or kind == "session.closed":
+            effect.user_log = self.take_user_log()
+        return effect
+
+    def _dispatch(self, kind: str, event: dict) -> LiveEffect:
         if kind == "session.output_audio.delta":
             return self._output_audio(str(event.get("delta") or ""))
         if kind == "session.input_transcript.delta":
@@ -149,7 +163,7 @@ class LiveSession:
         """Drop the reply already queued after a device stop or button press."""
         self.playing = False
         self.drop_output = True
-        return LiveEffect(flush=True, phase="listening")
+        return LiveEffect(flush=True, phase="listening", user_log=self.take_user_log())
 
     def _output_audio(self, delta_b64: str) -> LiveEffect:
         if self.drop_output or not delta_b64:
@@ -172,23 +186,61 @@ class LiveSession:
     def _user_transcript(self, delta: str) -> LiveEffect:
         if not delta.strip():
             return LiveEffect()
-        self._last_user_at = time.monotonic()
+        now = time.monotonic()
+        self._last_user_at = now
         was_playing = self.playing
         self.playing = False
         if self.drop_output:
             self.drop_output = False
             self._barge_latched = False
-            return LiveEffect(log=f"user: {delta}", phase="listening", transcript=True)
+            return self._add_user_text(delta, "user", now, phase="listening")
         if was_playing and not self._barge_latched:
             self._barge_latched = True
-            return LiveEffect(
-                flush=True,
-                phase="listening",
-                log=f"user interrupted: {delta}",
-                transcript=True,
+            return self._add_user_text(
+                delta, "user interrupted", now, phase="listening", flush=True
             )
         self._barge_latched = True
-        return LiveEffect(log=f"user: {delta}", phase="listening", transcript=True)
+        return self._add_user_text(delta, "user", now, phase="listening")
+
+    def _add_user_text(
+        self,
+        delta: str,
+        label: str,
+        now: float,
+        *,
+        phase: str,
+        flush: bool = False,
+    ) -> LiveEffect:
+        """Collect user words. An interruption starts a new line, and so does the time limit."""
+        closed = ""
+        if self._user_parts and (flush or now - self._user_since >= USER_LOG_SECONDS):
+            closed = self.take_user_log()
+        if not self._user_parts:
+            self._user_label = label
+            self._user_since = now
+        self._user_parts.append(delta)
+        return LiveEffect(
+            flush=flush,
+            phase=phase,
+            transcript=True,
+            user_log=closed,
+        )
+
+    def take_user_log(self, now: float | None = None) -> str:
+        """Return the pending user line as one log entry.
+
+        With ``now`` set, only a line older than USER_LOG_SECONDS is returned.
+        Without it, the pending line is returned at once.
+        """
+        if not self._user_parts:
+            return ""
+        if now is not None and now - self._user_since < USER_LOG_SECONDS:
+            return ""
+        text = " ".join("".join(self._user_parts).split())
+        label = self._user_label
+        self._user_parts = []
+        self._user_label = "user"
+        return f"{label}: {text}"
 
     def result_events(self, call_id: str, output: str) -> list[dict]:
         """Return the Live events that publish one local tool result."""

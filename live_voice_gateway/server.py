@@ -267,9 +267,15 @@ def _report_closed(link: LiveLink) -> None:
         link.status.session_closed()
 
 
+def _log_user_line(link: LiveLink, line: str) -> None:
+    if line and link.settings.log_transcripts:
+        logger.info(line)
+
+
 async def _apply(link: LiveLink, effect) -> None:
     if _visible_log(link, effect):
         logger.info(effect.log)
+    _log_user_line(link, effect.user_log)
     await _report_effect(link, effect)
     if counts_as_activity(effect):
         link.last_activity = time.monotonic()
@@ -286,6 +292,8 @@ async def _apply(link: LiveLink, effect) -> None:
 async def _close_link(link: LiveLink) -> None:
     if not _begin_close(link):
         return
+    if link.session is not None:
+        _log_user_line(link, link.session.take_user_log())
     reader = link.reader
     link.reader = None
     link.session = None
@@ -398,6 +406,9 @@ async def _watch_idle(link: LiveLink) -> None:
     try:
         while True:
             await asyncio.sleep(0.5)
+            # Runs on the event loop with no await in between, so it cannot interleave with the reader.
+            if link.session is not None:
+                _log_user_line(link, link.session.take_user_log(time.monotonic()))
             if not conversation_is_idle(link, time.monotonic()):
                 continue
             logger.info("Conversation idle — closing Live session")
