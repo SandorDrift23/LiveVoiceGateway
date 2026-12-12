@@ -144,21 +144,33 @@ class HomeAssistantClient:
         return self._send_locked(name, payload)
 
     def _send_locked(self, name: str, payload: dict) -> tuple[int, str]:
-        self._rpc_id += 1
-        body = json.dumps(
-            {
-                "jsonrpc": "2.0",
-                "id": self._rpc_id,
-                "method": "tools/call",
-                "params": {"name": name, "arguments": payload},
-            }
-        )
-        status, _, response = _post(
-            self.url, self.token, body, self.timeout, self._session_id
-        )
-        if status != 200:
+        for attempt in range(2):
+            self._rpc_id += 1
+            body = json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": self._rpc_id,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": payload},
+                }
+            )
+            status, _, response = _post(
+                self.url, self.token, body, self.timeout, self._session_id
+            )
+            if status == 200:
+                return status, _result_text(response, self.label)
+            if attempt == 0 and status in (0, 404):
+                logger.info(
+                    "%s MCP returned HTTP %s on %s; reconnecting",
+                    self.label,
+                    status,
+                    name,
+                )
+                self._session_id = ""
+                if self._connect_locked():
+                    continue
             return status, f"{self.label} error: HTTP {status}"
-        return status, _result_text(response, self.label)
+        return 0, f"{self.label} error: HTTP 0"
 
     def _prepare_payload(self, name: str, payload: dict) -> dict:
         return payload
@@ -539,7 +551,11 @@ class MusicAssistantClient(HomeAssistantClient):
             payload[targets[0] if targets else "queue_id"] = player
         logger.info("Music Assistant favorite station %s: %s", station, uri)
         status, output = self._call_locked(tool, json.dumps(payload))
-        if status != 200 or output.startswith(f"{self.label} error"):
+        if status != 200:
+            self._session_id = ""
+            self._tools = []
+            return output
+        if output.startswith(f"{self.label} error"):
             return output
         if output.startswith(("Only favorite", "Radio mix")):
             return output

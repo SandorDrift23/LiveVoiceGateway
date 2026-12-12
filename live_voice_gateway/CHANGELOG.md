@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.12
+
+- Fixed: if the Music Assistant or Home Assistant MCP session expired (HTTP
+  404, for example after a Music Assistant restart), playing favorite radio or
+  calling a tool failed until the add-on was restarted. The gateway now
+  reconnects automatically and retries the call right away.
+- No firmware update is needed.
+
 ## 0.2.11
 
 - New: the add-on log shows the version when it starts.

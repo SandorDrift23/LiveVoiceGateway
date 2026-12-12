@@ -677,6 +677,93 @@ class FavoriteRadioTests(unittest.TestCase):
         ):
             self.assertFalse(Settings.from_env().only_favorite_radio)
 
+    def test_expired_session_reconnects_and_retries_favorite_radio(self):
+        client = MusicAssistantClient(
+            "http://ma/mcp/v1",
+            "token",
+            5,
+            default_player="Living Room",
+            favorites_only=True,
+        )
+        tools_body = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "tools": [
+                    {
+                        "name": "playback_play_media",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"queue_id": {}, "uri": {}, "radio": {}},
+                        },
+                    },
+                    {
+                        "name": "metadata_recommendation_items",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"provider": {}, "item_id": {}},
+                        },
+                    },
+                ]
+            },
+        })
+        client._session_id = "stale-session"
+        client._tools = json.loads(tools_body)["result"]["tools"]
+        client._resolved_default = "id-living-room"
+        client._players = {"living room": "id-living-room"}
+        client._players_at = time.monotonic()
+        client._favorites = [("Jazz FM", "library://radio/1")]
+        client._favorites_at = time.monotonic()
+
+        seen = []
+
+        def fake_post(url, token, body, timeout, session_id):
+            req = json.loads(body)
+            method = req.get("method")
+            seen.append((method, session_id))
+            if method == "initialize":
+                return 200, {"mcp-session-id": "fresh-session"}, "{}"
+            if method == "notifications/initialized":
+                return 200, {}, ""
+            if method == "tools/list":
+                return 200, {}, tools_body
+            if method == "tools/call":
+                if session_id == "stale-session":
+                    return 404, {}, "Session not found"
+                return 200, {}, json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": req["id"],
+                    "result": {"content": [{"type": "text", "text": "ok"}]},
+                })
+            return 500, {}, ""
+
+        with patch("live_voice_gateway.mcp_debug._post", side_effect=fake_post):
+            output = client.call_tool(
+                "play_favorite_radio", json.dumps({"name": "Jazz FM", "player": ""})
+            )
+        self.assertEqual(output, "Playing Jazz FM.")
+        self.assertEqual(client._session_id, "fresh-session")
+        self.assertIn(("tools/call", "stale-session"), seen)
+        self.assertIn(("initialize", ""), seen)
+        self.assertIn(("tools/call", "fresh-session"), seen)
+
+    def test_failed_favorite_radio_clears_broken_session(self):
+        client = self._client()
+        client._session_id = "bad-session"
+
+        def fail(name, payload):
+            if name == "metadata_recommendation_items":
+                return 200, self.FAVORITES
+            return 500, "Music Assistant error: HTTP 500"
+
+        client._send_locked = fail
+        output = client.call_tool(
+            "play_favorite_radio", json.dumps({"name": "Jazz FM", "player": ""})
+        )
+        self.assertEqual(output, "Music Assistant error: HTTP 500")
+        self.assertEqual(client._session_id, "")
+        self.assertEqual(client._tools, [])
+
 
 class IntentClientTests(unittest.TestCase):
     def _client(self, results):
